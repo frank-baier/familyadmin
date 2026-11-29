@@ -27,7 +27,7 @@ public class UserService implements UserDetailsService {
     @Transactional
     public User createUser(String name, String email, String rawPassword, Role role, String whatsappPhone) {
         if (userRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("Email already registered: " + email);
+            throw new IllegalArgumentException("Diese E-Mail-Adresse ist bereits registriert: " + email);
         }
         User user = User.builder()
                 .name(name)
@@ -52,7 +52,7 @@ public class UserService implements UserDetailsService {
     public User updateUser(UUID id, String name, String email, Role role, String whatsappPhone) {
         User user = findById(id);
         if (!user.getEmail().equals(email) && userRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("Email already in use: " + email);
+            throw new IllegalArgumentException("Diese E-Mail-Adresse ist bereits registriert: " + email);
         }
         user.setName(name);
         user.setEmail(email);

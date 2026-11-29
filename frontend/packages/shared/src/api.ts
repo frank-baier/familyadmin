@@ -45,6 +45,23 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Builds the error message from the backend's error body: `{ error }` from the
+ * GlobalExceptionHandler or `{ errors: { field: message } }` from bean validation.
+ * Falls back to the HTTP status when the body has neither.
+ */
+function errorMessage(response: Response, body: unknown): string {
+  if (body && typeof body === 'object') {
+    const { error, errors } = body as { error?: unknown; errors?: unknown };
+    if (typeof error === 'string' && error.trim()) return error;
+    if (errors && typeof errors === 'object') {
+      const parts = Object.entries(errors as Record<string, unknown>).map(([field, msg]) => `${field}: ${msg}`);
+      if (parts.length) return parts.join(', ');
+    }
+  }
+  return `API error ${response.status}: ${response.statusText}`;
+}
+
 async function doFetch(path: string, options: RequestInit = {}): Promise<Response> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -90,11 +107,7 @@ export async function apiFetch<T = unknown>(
     } catch {
       body = undefined;
     }
-    throw new ApiError(
-      response.status,
-      `API error ${response.status}: ${response.statusText}`,
-      body,
-    );
+    throw new ApiError(response.status, errorMessage(response, body), body);
   }
 
   // Handle empty responses (204 No Content, etc.)
@@ -142,7 +155,7 @@ export async function apiFetchMultipart<T = unknown>(
   if (!response.ok) {
     let body: unknown;
     try { body = await response.json(); } catch { body = undefined; }
-    throw new ApiError(response.status, `API error ${response.status}: ${response.statusText}`, body);
+    throw new ApiError(response.status, errorMessage(response, body), body);
   }
 
   const contentType = response.headers.get('Content-Type') ?? '';
