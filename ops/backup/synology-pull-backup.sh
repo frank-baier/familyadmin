@@ -91,6 +91,10 @@ prune "$DEST/daily" "$KEEP_DAILY"
 prune "$DEST/weekly" "$KEEP_WEEKLY"
 prune "$DEST/monthly" "$KEEP_MONTHLY"
 
+# Tell the server this copy is good; without it the backend alerts the admins after 48 h.
+# The backup itself is already stored, so a failed confirm only warns.
+server confirm || warn="${warn:+$warn; }WARNING: could not confirm the backup to the server"
+
 touch "$MARKER"
 echo "OK: $file ($size bytes)"
 if [ -n "$warn" ]; then

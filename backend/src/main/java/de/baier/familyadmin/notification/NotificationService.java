@@ -25,6 +25,7 @@ public class NotificationService {
     private static final String TEMPLATE_TASK_REMINDER  = "task_reminder";
     private static final String TEMPLATE_TASK_OVERDUE   = "task_overdue";
     private static final String TEMPLATE_CHECKLIST_DONE = "checklist_complete";
+    private static final String TEMPLATE_BACKUP_MISSING = "backup_missing";
 
     private final JavaMailSender mailSender;
 
@@ -91,6 +92,18 @@ public class NotificationService {
                 : "Hallo " + recipient.getName() + ",\n\nErinnerung an folgende Aufgabe:\n\n";
         sendEmail(recipient.getEmail(), subject,
                 intro + "Aufgabe: " + taskTitle + "\nFällig: " + dueDate + "\n\n" + taskUrl);
+    }
+
+    @Async
+    public void sendBackupMissing(User recipient, String lastBackup) {
+        sendWhatsApp(recipient, TEMPLATE_BACKUP_MISSING, List.of(recipient.getName(), lastBackup));
+
+        sendEmail(recipient.getEmail(),
+                "FamilyAdmin: Datenbank-Backup fehlt",
+                "Hallo " + recipient.getName() + ",\n\n" +
+                "seit " + lastBackup + " ist kein Datenbank-Backup mehr auf der Synology angekommen.\n\n" +
+                "Bitte den Task \"Backup Family Admin\" in der DSM-Aufgabenplanung prüfen " +
+                "(ops/backup/synology-pull-backup.sh).");
     }
 
     private void sendWhatsApp(User recipient, String templateName, List<String> params) {

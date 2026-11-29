@@ -5,12 +5,15 @@
 #
 #   familyadmin-dump dump    write a dump to a temp file, check it is complete, stream it to stdout
 #   familyadmin-dump verify  print "<sha256> <bytes>" of that dump, then delete it
+#   familyadmin-dump confirm record that the Synology's copy matched; the backend's BackupMonitor
+#                            alerts the admins when this goes stale
 #
 # The dump goes to a file first because streaming straight out of `docker compose exec` ended early
 # with exit 0 (2026-11-09), producing truncated backups that looked successful.
 set -eu
 
 OUT=/var/tmp/familyadmin-backup.dump
+STATUS=/var/lib/familyadmin-backup/last-ok
 CONTAINER=familyadmin-postgres-1
 
 case "${1:-}" in
@@ -29,8 +32,11 @@ verify)
     printf '%s %s\n' "$(sha256sum < "$OUT" | cut -d' ' -f1)" "$(wc -c < "$OUT")"
     rm -f "$OUT"
     ;;
+confirm)
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$STATUS"
+    ;;
 *)
-    echo "usage: familyadmin-dump dump|verify" >&2
+    echo "usage: familyadmin-dump dump|verify|confirm" >&2
     exit 2
     ;;
 esac

@@ -22,8 +22,11 @@ services:
         condition: service_healthy
     volumes:
       - backend_uploads:/app/uploads
+      # Written by ops/backup/familyadmin-dump when the Synology confirms a backup
+      - /var/lib/familyadmin-backup:/backup-status:ro
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      BACKUP_STATUS_FILE: /backup-status/last-ok
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-familyadmin}
       DATABASE_USERNAME: ${POSTGRES_USER:-familyadmin}
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
