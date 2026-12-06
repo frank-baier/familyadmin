@@ -33,7 +33,7 @@ public class StravaExportParser {
             String externalId, String name, String sportType, Instant startTime,
             Integer elapsedSeconds, Integer movingSeconds, Double distanceM, Double elevationGainM,
             Double avgHeartRate, Double maxHeartRate, Double avgSpeedMps, Double maxSpeedMps,
-            Double avgWatts, Double calories, Double relativeEffort, boolean commute) {}
+            Double avgWatts, Double calories, Double relativeEffort, boolean commute, String sourceFile) {}
 
     public record ParseResult(List<ParsedActivity> activities, List<String> warnings) {}
 
@@ -53,7 +53,8 @@ public class StravaExportParser {
         AVG_WATTS("averagewatts", "durchschnittlichewatt", "durchschnittswatt", "durchschnittlicheleistung"),
         CALORIES("calories", "kalorien"),
         RELATIVE_EFFORT("relativeeffort", "relativeanstrengung", "relativeleistung"),
-        COMMUTE("commute", "pendeln", "pendelfahrt", "arbeitsweg");
+        COMMUTE("commute", "pendeln", "pendelfahrt", "arbeitsweg"),
+        FILENAME("filename", "dateiname", "datei");
 
         final List<String> aliases;
 
@@ -177,7 +178,8 @@ public class StravaExportParser {
                 positiveOrNull(toDouble(latest(row, columns, Field.AVG_WATTS))),
                 positiveOrNull(toDouble(latest(row, columns, Field.CALORIES))),
                 positiveOrNull(toDouble(latest(row, columns, Field.RELATIVE_EFFORT))),
-                commute != null && (commute.equalsIgnoreCase("true") || commute.equals("1")));
+                commute != null && (commute.equalsIgnoreCase("true") || commute.equals("1")),
+                first(row, columns, Field.FILENAME));
     }
 
     /** With two Distance columns the later one is metres; a lone Distance column is km. */

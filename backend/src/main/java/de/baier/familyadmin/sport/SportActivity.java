@@ -77,6 +77,10 @@ public class SportActivity {
     @Builder.Default
     private boolean commute = false;
 
+    /** Path of the GPS file inside the Strava export, e.g. "activities/1234567.fit.gz". */
+    @Column(name = "source_file")
+    private String sourceFile;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

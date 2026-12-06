@@ -78,6 +78,7 @@ public class SportService {
         a.setCalories(p.calories());
         a.setRelativeEffort(p.relativeEffort());
         a.setCommute(p.commute());
+        if (p.sourceFile() != null) a.setSourceFile(truncate(p.sourceFile(), 255));
     }
 
     private static String truncate(String s, int max) {

@@ -13,6 +13,7 @@ interface Tab { label: string; href: string; adminOnly?: boolean }
 const TABS: Record<string, Tab[]> = {
   tasks: [{ label: 'Aufgaben', href: '/tasks' }, { label: 'Vorlagen', href: '/tasks/templates', adminOnly: true }],
   recipes: [{ label: 'Rezepte', href: '/recipes' }, { label: 'Mahlzeitenplan', href: '/recipes/meal-plan' }],
+  sport: [{ label: 'Übersicht', href: '/sport' }, { label: 'Strecken', href: '/sport/routes' }],
   documents: [{ label: 'Dokumente', href: '/documents' }, { label: 'Eingang', href: '/documents/scan' }, { label: 'KI Fragen', href: '/documents/ask' }],
 };
 
