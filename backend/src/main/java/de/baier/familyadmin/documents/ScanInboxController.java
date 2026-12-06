@@ -176,7 +176,7 @@ public class ScanInboxController {
         if (model != null && !model.matches("claude-[a-z0-9-]+")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         String name = filename != null && !filename.isBlank() ? filename : file.getOriginalFilename();
         return analyzer.suggest(name, file.getContentType(), file.getBytes(), null, null,
-                service.catalogFor(user), user.getId(), model);
+                service.catalogFor(user), user.getId(), List.of(), model);
     }
 
     @PostMapping("/{id}/move-failed")

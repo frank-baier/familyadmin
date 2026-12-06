@@ -80,6 +80,43 @@ class ScanInboxTest {
             new ScanInboxService(items, mock(ScanFolderCatalogRepository.class), new ObjectMapper(), archive);
 
     @Test
+    void promptListsNamesAlreadyTaken() {
+        String t = ScanFilingSuggestionService.task("Scan.pdf", null, null, "PDF_TEXT",
+                List.of("Behörden/Finanzamt/Steuerunterlagen 2026/02 Aussergewöhnliche Belastungen/Re_ProOptik_Petra_10.2026.pdf"));
+        assertThat(t).contains("Bereits vergebene Namen").contains("- Behörden/Finanzamt/Steuerunterlagen 2026/02");
+        assertThat(ScanFilingSuggestionService.task("Scan.pdf", null, null, "PDF_TEXT", List.of()))
+                .doesNotContain("Bereits vergebene");
+    }
+
+    @Test
+    void takenNamesCoverOpenAndRecentlyFiledItemsButNotTheItemItself() {
+        User u = user();
+        String folder = "Behörden/Finanzamt/Steuerunterlagen 2026/02 Aussergewöhnliche Belastungen";
+        ScanInboxItem self = ScanInboxItem.builder().id(UUID.randomUUID()).owner(u).status(ScanInboxStatus.ANALYZING)
+                .suggestedFolder(folder).suggestedFilename("Re_ProOptik_Petra_10.2026.pdf").build();
+        ScanInboxItem pending = ScanInboxItem.builder().id(UUID.randomUUID()).owner(u).status(ScanInboxStatus.PENDING)
+                .suggestedFolder(folder).suggestedFilename("Re_ProOptik_Petra_10.2026.pdf").build();
+        ScanInboxItem approved = ScanInboxItem.builder().id(UUID.randomUUID()).owner(u).status(ScanInboxStatus.APPROVED)
+                .suggestedFolder("Auto").suggestedFilename("x.pdf").targetFolder("Auto/2026").targetFilename("Re_ATU_06.2026.pdf").build();
+        ScanInboxItem recent = ScanInboxItem.builder().id(UUID.randomUUID()).owner(u).status(ScanInboxStatus.DONE)
+                .finalPath("Auto/2026/Re_Auto Mayer_06.2026.pdf").movedAt(java.time.Instant.now()).build();
+        ScanInboxItem old = ScanInboxItem.builder().id(UUID.randomUUID()).owner(u).status(ScanInboxStatus.DONE)
+                .finalPath("Auto/2024/alt.pdf").movedAt(java.time.Instant.now().minus(java.time.Duration.ofDays(200))).build();
+        org.mockito.Mockito.when(items.findByOwnerIdAndStatusInOrderByCreatedAtDesc(org.mockito.ArgumentMatchers.eq(u.getId()),
+                org.mockito.ArgumentMatchers.any())).thenReturn(List.of(self, pending, approved, recent, old));
+
+        assertThat(service.takenNames(self)).containsExactly(
+                folder + "/Re_ProOptik_Petra_10.2026.pdf", "Auto/2026/Re_ATU_06.2026.pdf", "Auto/2026/Re_Auto Mayer_06.2026.pdf");
+
+        // The same name again → a notice, the suggestion itself stays.
+        org.mockito.Mockito.when(items.findById(self.getId())).thenReturn(java.util.Optional.of(self));
+        service.saveSuggestion(self.getId(), new ScanFilingSuggestionService.Suggestion(folder, "re_proOptik_Petra_10.2026.pdf",
+                true, true, "Brille", null, "m", "PDF_TEXT", BigDecimal.ONE, 10));
+        assertThat(self.getStatus()).isEqualTo(ScanInboxStatus.PENDING);
+        assertThat(self.getAnalysisError()).contains("schon ein anderes Dokument");
+    }
+
+    @Test
     void movedArchivesTheFileAndDropsItsData() {
         User u = user();
         UUID docId = UUID.randomUUID();

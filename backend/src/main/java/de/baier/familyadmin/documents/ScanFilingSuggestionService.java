@@ -75,12 +75,12 @@ public class ScanFilingSuggestionService {
     /** {@code mailContext}: sender/date/subject when the file is an e-mail attachment, else null. */
     public Suggestion suggest(String sourceName, String contentType, byte[] data,
                               List<CatalogFolder> catalog, String userHint, String mailContext) {
-        return suggest(sourceName, contentType, data, catalog, userHint, mailContext, null);
+        return suggest(sourceName, contentType, data, catalog, userHint, mailContext, List.of(), null);
     }
 
     /** {@code modelOverride}: another model for a comparison run (admin dry-run), else null. */
     public Suggestion suggest(String sourceName, String contentType, byte[] data, List<CatalogFolder> catalog,
-                              String userHint, String mailContext, String modelOverride) {
+                              String userHint, String mailContext, List<String> takenNames, String modelOverride) {
         if (client == null) throw new IllegalStateException("ANTHROPIC_API_KEY ist nicht konfiguriert");
         String model = StringUtils.hasText(modelOverride) ? modelOverride : this.model;
         Prices prices = prices(model);
@@ -107,7 +107,7 @@ public class ScanFilingSuggestionService {
         } else {
             input = "NONE";
         }
-        content.add(textBlock(task(sourceName, userHint, mailContext, input)));
+        content.add(textBlock(task(sourceName, userHint, mailContext, input, takenNames)));
 
         Message message = client.messages().create(MessageCreateParams.builder()
                 .model(model)
@@ -180,6 +180,10 @@ public class ScanFilingSuggestionService {
               Beispielen so vorkommt (z. B. Frank, Petra, Anna, Jule).
             - Behalte die Dateiendung der Originaldatei unverändert bei.
             - Ist der bisherige Dateiname schon korrekt und im Stil der Ablage, behalte ihn.
+            - Der Name muss im Zielordner eindeutig sein: Er darf weder einem Beispielnamen dort
+              noch einem der "bereits vergebenen Namen" gleichen. Sonst ergänze ein Merkmal, das
+              dieses Dokument unterscheidet (Gegenstand oder Leistung, z. B. "Arbeitsplatzbrille"
+              statt "Gleitsichtbrille", Rechnungsnummer, Tag), nie nur eine Ziffer wie "_2".
             - Keine Zeichen / \\ : * ? " < > |.
 
             Aufbewahren:
@@ -210,14 +214,20 @@ public class ScanFilingSuggestionService {
         return sb.toString();
     }
 
-    private static String task(String sourceName, String userHint, String mailContext, String input) {
+    static final int MAX_TAKEN_NAMES = 60;
+
+    static String task(String sourceName, String userHint, String mailContext, String input, List<String> takenNames) {
         String today = LocalDate.now(ZoneId.of("Europe/Zurich")).toString();
+        String taken = takenNames == null || takenNames.isEmpty() ? ""
+                : "Bereits vergebene Namen (andere Dokumente im Eingang bzw. gerade abgelegt), Ordner/Name:\n"
+                  + takenNames.stream().limit(MAX_TAKEN_NAMES).map(n -> "- " + n).collect(java.util.stream.Collectors.joining("\n"))
+                  + "\n";
         return """
                 Heute ist %s.
                 Bisheriger Dateiname: %s
-                %s%s%s
+                %s%s%s%s
                 Wohin gehört das Dokument und wie soll es heißen?
-                """.formatted(today, sourceName,
+                """.formatted(today, sourceName, taken,
                 StringUtils.hasText(mailContext) ? mailContext.strip() + "\n" : "",
                 "NONE".equals(input) ? "Der Inhalt ist nicht lesbar – entscheide nach dem Dateinamen.\n" : "",
                 StringUtils.hasText(userHint) ? "Hinweis des Benutzers (hat Vorrang): " + userHint.strip() + "\n" : "");

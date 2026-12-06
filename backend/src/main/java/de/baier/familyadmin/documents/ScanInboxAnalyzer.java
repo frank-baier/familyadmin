@@ -45,7 +45,7 @@ public class ScanInboxAnalyzer {
             var in = input.get();
             try {
                 service.saveSuggestion(id, suggest(in.sourceName(), in.contentType(), in.data(), in.hint(),
-                        in.mailContext(), in.catalog(), in.ownerId()));
+                        in.mailContext(), in.catalog(), in.ownerId(), in.takenNames(), null));
             } catch (Exception e) {
                 log.warn("Scan analysis failed for '{}': {}", in.sourceName(), e.getMessage());
                 service.saveAnalysisError(id, "Analyse fehlgeschlagen: " + e.getMessage());
@@ -63,12 +63,12 @@ public class ScanInboxAnalyzer {
     ScanFilingSuggestionService.Suggestion suggest(String sourceName, String contentType, byte[] data, String hint,
                                                    String mailContext, java.util.List<ScanInboxDtos.CatalogFolder> catalog,
                                                    UUID ownerId) {
-        return suggest(sourceName, contentType, data, hint, mailContext, catalog, ownerId, null);
+        return suggest(sourceName, contentType, data, hint, mailContext, catalog, ownerId, java.util.List.of(), null);
     }
 
     ScanFilingSuggestionService.Suggestion suggest(String sourceName, String contentType, byte[] data, String hint,
                                                    String mailContext, java.util.List<ScanInboxDtos.CatalogFolder> catalog,
-                                                   UUID ownerId, String modelOverride) {
+                                                   UUID ownerId, java.util.List<String> takenNames, String modelOverride) {
         String text = "application/pdf".equalsIgnoreCase(contentType) || sourceName.toLowerCase().endsWith(".pdf")
                 ? ScanFilingSuggestionService.pdfText(data) : "";
         if (ScanFilingSuggestionService.nonBlankLength(text) < ScanFilingSuggestionService.MIN_TEXT_CHARS) {
@@ -81,7 +81,7 @@ public class ScanInboxAnalyzer {
         String context = String.join("\n", sourceName, hint == null ? "" : hint,
                 mailContext == null ? "" : mailContext, text == null ? "" : text);
         var folders = catalogSelector.select(catalog, context, ownerId);
-        return suggestionService.suggest(sourceName, contentType, data, folders, hint, mailContext, modelOverride);
+        return suggestionService.suggest(sourceName, contentType, data, folders, hint, mailContext, takenNames, modelOverride);
     }
 
     /** Picks up analyses lost by a restart. */

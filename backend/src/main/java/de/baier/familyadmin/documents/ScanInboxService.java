@@ -41,7 +41,8 @@ public class ScanInboxService {
 
     /** Data the analyzer needs, read in one short transaction. */
     public record AnalysisInput(String sourceName, String contentType, byte[] data, String hint,
-                                String mailContext, List<CatalogFolder> catalog, UUID ownerId) {}
+                                String mailContext, List<CatalogFolder> catalog, UUID ownerId,
+                                List<String> takenNames) {}
 
     private static final java.time.format.DateTimeFormatter MAIL_DATE =
             java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(java.time.ZoneId.of("Europe/Zurich"));
@@ -278,7 +279,36 @@ public class ScanInboxService {
         return itemRepository.findById(id)
                 .filter(i -> i.getStatus() == ScanInboxStatus.ANALYZING && i.getData() != null)
                 .map(i -> new AnalysisInput(i.getSourceName(), i.getContentType(), i.getData(), i.getUserHint(), mailContext(i),
-                        catalog(i.getOwner().getId()), i.getOwner().getId()));
+                        catalog(i.getOwner().getId()), i.getOwner().getId(), takenNames(i)));
+    }
+
+    /** How long a filed name still counts as "taken" for new suggestions. */
+    private static final java.time.Duration RECENTLY_FILED = java.time.Duration.ofDays(60);
+
+    /**
+     * "Folder/Name" of the other documents that are open in the inbox or were filed recently,
+     * so a new suggestion does not repeat one (the Mac would only append " 2").
+     */
+    List<String> takenNames(ScanInboxItem self) {
+        Instant since = Instant.now().minus(RECENTLY_FILED);
+        List<String> out = new ArrayList<>();
+        for (ScanInboxItem i : itemRepository.findByOwnerIdAndStatusInOrderByCreatedAtDesc(self.getOwner().getId(),
+                EnumSet.of(ScanInboxStatus.ANALYZING, ScanInboxStatus.PENDING, ScanInboxStatus.APPROVED,
+                        ScanInboxStatus.DONE))) {
+            if (i.getId().equals(self.getId())) continue;
+            if (i.getStatus() == ScanInboxStatus.DONE
+                    && (i.getMovedAt() == null || i.getMovedAt().isBefore(since))) continue;
+            String name = takenName(i);
+            if (name != null && !out.contains(name)) out.add(name);
+        }
+        return out;
+    }
+
+    static String takenName(ScanInboxItem i) {
+        if (i.getStatus() == ScanInboxStatus.DONE) return i.getFinalPath();
+        String folder = i.getStatus() == ScanInboxStatus.APPROVED ? i.getTargetFolder() : i.getSuggestedFolder();
+        String file = i.getStatus() == ScanInboxStatus.APPROVED ? i.getTargetFilename() : i.getSuggestedFilename();
+        return folder == null || file == null ? null : folder + "/" + file;
     }
 
     /** Sender/date/subject of a mail attachment for the prompt; null for scans. */
@@ -302,7 +332,14 @@ public class ScanInboxService {
             i.setSuggestionCostUsd(s.costUsd());
             i.setAnalysisInput(s.input());
             i.setWorthKeeping(s.worthKeeping());
-            i.setAnalysisError(s.folder() == null ? "Kein brauchbarer Ordner vorgeschlagen" : null);
+            String error = s.folder() == null ? "Kein brauchbarer Ordner vorgeschlagen" : null;
+            if (error == null && s.filename() != null) {
+                String mine = (s.folder() + "/" + s.filename()).toLowerCase(Locale.ROOT);
+                if (takenNames(i).stream().anyMatch(n -> n.toLowerCase(Locale.ROOT).equals(mine))) {
+                    error = "Diesen Namen hat schon ein anderes Dokument – bitte beim Korrigieren unterscheiden.";
+                }
+            }
+            i.setAnalysisError(error);
             i.setStatus(ScanInboxStatus.PENDING);
         });
     }
