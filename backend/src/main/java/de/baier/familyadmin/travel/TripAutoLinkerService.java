@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.text.Normalizer;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -178,7 +179,7 @@ public class TripAutoLinkerService {
                 {
                   "documentType": "flight" or "accommodation" or "car_rental" or "general" or "not_travel",
                   "tripTitle": "short descriptive trip name",
-                  "destination": "main destination city or country",
+                  "destination": "main destination city or country, ALWAYS its German name (e.g. Kairo, Zürich, Mailand, Lissabon), even if the document is in English",
                   "startDate": "YYYY-MM-DD or null",
                   "endDate": "YYYY-MM-DD or null",
                   "flight": {
@@ -250,7 +251,27 @@ public class TripAutoLinkerService {
             }
         }
 
-        // 2. Partial destination match + date overlap
+        // 2. Same flight (number or arrival airport) already on a trip with overlapping dates —
+        //    catches the same booking in two languages ("Cairo" vs. "Kairo")
+        TravelDocumentAnalysis.FlightInfo flight = analysis.map(TravelDocumentAnalysis::flight).orElse(null);
+        if (flight != null && startDate != null) {
+            String flightNum = StringUtils.hasText(flight.flightNumber())
+                    ? flight.flightNumber().toUpperCase().replaceAll("\\s+", "") : null;
+            String arrCode = extractIata(flight.arrivalAirport());
+            for (Trip t : all) {
+                if (!datesOverlap(t, startDate, endDate)) continue;
+                boolean sameFlight = transportLegRepository.findByTripIdOrderByDepartureAtAscPositionAsc(t.getId())
+                        .stream().anyMatch(leg ->
+                                (flightNum != null && flightNum.equalsIgnoreCase(leg.getFlightNumber()))
+                                || containsIata(leg.getToLocation(), arrCode));
+                if (sameFlight) {
+                    log.info("Matched existing trip '{}' by flight {} / {}", t.getTitle(), flightNum, arrCode);
+                    return t;
+                }
+            }
+        }
+
+        // 3. Partial destination match + date overlap
         for (Trip t : all) {
             boolean destMatch = destination != null &&
                     (contains(t.getDestination(), destination) || contains(destination, t.getDestination()));
@@ -261,7 +282,7 @@ public class TripAutoLinkerService {
             }
         }
 
-        // 3. Create new trip
+        // 4. Create new trip
         String title = analysis.map(TravelDocumentAnalysis::tripTitle).filter(StringUtils::hasText)
                 .orElseGet(() -> {
                     String base = StringUtils.hasText(folderSubcategory) ? folderSubcategory : destination;
@@ -288,6 +309,11 @@ public class TripAutoLinkerService {
         String arrCode = extractIata(f.arrivalAirport());
         String flightNum = StringUtils.hasText(f.flightNumber())
                 ? f.flightNumber().toUpperCase().replaceAll("\\s+", "") : null;
+
+        if (flightNum == null && !StringUtils.hasText(f.departureAirport()) && !StringUtils.hasText(f.arrivalAirport())) {
+            log.info("Flight in trip '{}' has neither number nor airports, no transport leg created", trip.getTitle());
+            return;
+        }
 
         // Deduplicate by flight number or IATA route
         boolean exists = transportLegRepository.findByTripIdOrderByDepartureAtAscPositionAsc(trip.getId())
@@ -475,6 +501,11 @@ public class TripAutoLinkerService {
 
     private boolean contains(String haystack, String needle) {
         return haystack != null && needle != null
-                && haystack.toLowerCase().contains(needle.toLowerCase());
+                && normalize(haystack).contains(normalize(needle));
+    }
+
+    /** Lower case without diacritics, so "Zürich" matches "Zurich". */
+    private static String normalize(String s) {
+        return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase().strip();
     }
 }
