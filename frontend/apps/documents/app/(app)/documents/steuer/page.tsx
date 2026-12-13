@@ -290,6 +290,19 @@ export default function TaxPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [hideDone, setHideDone] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setHideDone(localStorage.getItem('tax.hideDone') === '1'), 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  function toggleHideDone() {
+    setHideDone((v) => {
+      localStorage.setItem('tax.hideDone', v ? '0' : '1');
+      return !v;
+    });
+  }
 
   const load = useCallback(async () => {
     try {
@@ -328,13 +341,15 @@ export default function TaxPage() {
     if (!data) return [];
     const byRubric = new Map<string, TaxItem[]>();
     for (const i of data.items) {
+      const st = itemState(i);
+      if (hideDone && (st === 'done' || st === 'skip')) continue;
       const r = i.rubric ?? 'Sonstiges';
       byRubric.set(r, [...(byRubric.get(r) ?? []), i]);
     }
     return [...byRubric.entries()]
       .sort(([a], [b]) => a.localeCompare(b, 'de'))
       .map(([rubric, items]) => [rubric, [...items].sort((a, b) => ORDER[itemState(a)] - ORDER[itemState(b)])] as const);
-  }, [data]);
+  }, [data, hideDone]);
 
   const filesByRubric = useMemo(() => {
     const m = new Map<string, number>();
@@ -353,6 +368,7 @@ export default function TaxPage() {
   const states = data.items.map(itemState);
   const missing = states.filter((s) => s === 'missing' || s === 'partial').length;
   const ok = states.filter((s) => s === 'found' || s === 'done').length;
+  const closedCount = states.filter((s) => s === 'done' || s === 'skip').length;
   const pendingHints = data.hintItems.filter((h) => h.status === 'PENDING');
   const decidedHints = data.hintItems.filter((h) => h.status !== 'PENDING');
   const y = data.year;
@@ -443,7 +459,17 @@ export default function TaxPage() {
           <p className="mt-3 text-sm text-slate-700 whitespace-pre-line">{data.checklistSummary}</p>
         )}
 
-        {groups.length === 0 ? (
+        {closedCount > 0 && (
+          <div className="mt-3 flex justify-end">
+            <button type="button" onClick={toggleHideDone}
+              className="rounded-lg px-2.5 py-1 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200">
+              {hideDone ? `Erledigte einblenden (${closedCount})` : `Erledigte ausblenden (${closedCount})`}
+            </button>
+          </div>
+        )}
+        {groups.length === 0 && hideDone && closedCount > 0 ? (
+          <p className="mt-3 text-sm text-slate-500">Alles erledigt 🎉</p>
+        ) : groups.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">
             Noch keine Checkliste. „Checkliste erstellen“ vergleicht den Ordner {y} mit {y - 1}.
           </p>
