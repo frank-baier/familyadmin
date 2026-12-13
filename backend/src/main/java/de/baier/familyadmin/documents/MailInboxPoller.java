@@ -19,16 +19,22 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import org.jsoup.Jsoup;
+
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.regex.Pattern;
 
 /**
  * Polls the configured IMAP mailbox READ-ONLY (nothing is marked as read, moved or
  * deleted) and puts new attachments into the scan inbox ("Eingang", source MAIL), where
- * they get the same filing suggestion as scans and wait for approval.
+ * they get the same filing suggestion as scans and wait for approval. A mail whose text
+ * itself is a travel booking (flight, hotel, rental car, train …) also goes in, as a
+ * .txt file, so bookings without a PDF reach the archive and the trip auto-linker.
  * Progress is tracked by IMAP UID, so each mail is looked at once.
  */
 @Slf4j
@@ -44,6 +50,21 @@ public class MailInboxPoller {
     private static final Set<String> DOCUMENT_EXTENSIONS = Set.of(
             "pdf", "jpg", "jpeg", "png", "heic", "tif", "tiff", "doc", "docx", "xls", "xlsx",
             "odt", "ods", "txt", "csv", "zip");
+
+    private static final int MAX_BODY_CHARS = 60_000;
+    /** The mail must say it is a booking/confirmation … */
+    private static final Pattern BOOKING_WORDS = Pattern.compile(
+            "buchungsbestätigung|reservierungsbestätigung|flugbestätigung|buchungsnummer|buchungscode"
+            + "|reservierungsnummer|ihre buchung|ihre reservierung|e-ticket|eticket|reiseroute|reiseplan"
+            + "|booking confirmation|booking reference|booking number|reservation confirmation"
+            + "|confirmation number|your booking|your reservation|itinerary|boarding pass|bordkarte"
+            + "|online check-in|\\bpnr\\b", Pattern.CASE_INSENSITIVE);
+    /** … about travel. */
+    private static final Pattern TRAVEL_WORDS = Pattern.compile(
+            "\\bflug|flight|airline|airways|abflug|departure|hotel|unterkunft|accommodation|apartment"
+            + "|ferienwohnung|airbnb|booking\\.com|check-in|mietwagen|car rental|rental car|campervan"
+            + "|\\bzug\\b|\\bbahn|\\bsbb\\b|\\btrain\\b|fähre|ferry|kreuzfahrt|cruise|\\breise|trip\\.com|expedia",
+            Pattern.CASE_INSENSITIVE);
 
     private final ScanInboxService scanInboxService;
     private final ScanInboxAnalyzer analyzer;
@@ -160,7 +181,6 @@ public class MailInboxPoller {
 
         List<Part> attachments = new ArrayList<>();
         collectAttachments(m, attachments, 0);
-        if (attachments.isEmpty()) return 0;
 
         String from = truncate(formatFrom(m.getFrom()), 512);
         String subject = truncate(m.getSubject(), 998);
@@ -168,6 +188,19 @@ public class MailInboxPoller {
         Instant mailDate = received != null ? received.toInstant() : Instant.now();
 
         int created = 0;
+        String body = bodyText(m);
+        if (isTravelBooking(subject, body)) {
+            byte[] data = bodyFile(from, subject, mailDate, body);
+            String name = truncate(safeName(subject) + ".txt", 255);
+            UUID id = scanInboxService.registerMail(owner, messageId, from, subject, mailDate,
+                    name, "text/plain", data);
+            if (id != null) {
+                log.info("Mail inbox: booking text of '{}' added for review", subject);
+                analyzer.analyzeAsync(id);
+                created++;
+            }
+        }
+
         for (Part part : attachments) {
             byte[] data;
             try (InputStream in = part.getInputStream()) {
@@ -185,6 +218,60 @@ public class MailInboxPoller {
             }
         }
         return created;
+    }
+
+    static boolean isTravelBooking(String subject, String body) {
+        String text = (subject == null ? "" : subject) + "\n" + (body == null ? "" : body);
+        return body != null && body.length() >= 200
+                && BOOKING_WORDS.matcher(text).find() && TRAVEL_WORDS.matcher(text).find();
+    }
+
+    /** Plain text of the mail body (text/plain preferred, else HTML stripped); null if none. */
+    static String bodyText(Part m) {
+        try {
+            String plain = firstBody(m, "text/plain", 0);
+            String text = plain;
+            if (plain == null || plain.isBlank()) {
+                String html = firstBody(m, "text/html", 0);
+                if (html != null) text = Jsoup.parse(html).wholeText();
+            }
+            if (text == null) return null;
+            text = text.replace("\r", "").replaceAll("[ \t\u00a0]+", " ").replaceAll("\n\\s*\n(\\s*\n)+", "\n\n").strip();
+            return text.length() > MAX_BODY_CHARS ? text.substring(0, MAX_BODY_CHARS) : text;
+        } catch (Exception e) {
+            log.debug("Mail inbox: no body text: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private static String firstBody(Part part, String type, int depth) throws Exception {
+        if (depth > 10) return null;
+        if (part.isMimeType("multipart/*")) {
+            Multipart mp = (Multipart) part.getContent();
+            for (int i = 0; i < mp.getCount(); i++) {
+                String s = firstBody(mp.getBodyPart(i), type, depth + 1);
+                if (s != null && !s.isBlank()) return s;
+            }
+            return null;
+        }
+        if (part.isMimeType("message/rfc822")) return firstBody((Part) part.getContent(), type, depth + 1);
+        if (Part.ATTACHMENT.equalsIgnoreCase(part.getDisposition()) || decodedFilename(part) != null) return null;
+        if (part.isMimeType(type) && part.getContent() instanceof String s) return s;
+        return null;
+    }
+
+    private static byte[] bodyFile(String from, String subject, Instant date, String body) {
+        String head = "Von: " + (from == null ? "" : from) + "\n"
+                + "Datum: " + date + "\n"
+                + "Betreff: " + (subject == null ? "" : subject) + "\n\n";
+        return (head + body + "\n").getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String safeName(String subject) {
+        String s = subject == null ? "" : subject.replaceAll("[/\\\\:*?\"<>|\\p{Cntrl}]", " ")
+                .replaceAll("^(?i)((re|aw|fw|fwd|wg)\\s*:\\s*)+", "").replaceAll("\\s+", " ").strip();
+        if (s.isEmpty()) s = "E-Mail";
+        return s.length() > 120 ? s.substring(0, 120).strip() : s;
     }
 
     void collectAttachments(Part part, List<Part> out, int depth) throws Exception {

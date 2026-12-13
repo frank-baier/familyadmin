@@ -87,7 +87,8 @@ public class ScanFilingSuggestionService {
 
         List<ContentBlockParam> content = new ArrayList<>();
         String input;
-        String text = isPdf(contentType, sourceName) ? pdfText(data) : "";
+        String text = isPdf(contentType, sourceName) ? pdfText(data)
+                : isPlainText(contentType) ? new String(data, java.nio.charset.StandardCharsets.UTF_8) : "";
         if (nonBlankLength(text) >= MIN_TEXT_CHARS) {
             input = "PDF_TEXT";
             if (text.length() > MAX_TEXT_CHARS) text = text.substring(0, MAX_TEXT_CHARS);
@@ -190,6 +191,8 @@ public class ScanFilingSuggestionService {
             - "worthKeeping": false für Dinge, die man nicht ablegen muss: Werbung, Newsletter,
               AGB, Datenschutz- und Widerrufsbelehrungen, Logos, reine Versand- oder
               Terminbestätigungen ohne Rechnung. Sonst true. Den Ordner trotzdem vorschlagen.
+              Reisebuchungen (Flug, Hotel/Unterkunft, Mietwagen, Bahn, Fähre) und Reiserouten
+              sind immer true und gehören unter "Reisen".
 
             Antworte NUR mit JSON, ohne Text davor oder danach:
             {"folder": "Pfad/relativ/zu/Dokumente", "filename": "Name.ext",
@@ -330,6 +333,10 @@ public class ScanFilingSuggestionService {
 
     static int nonBlankLength(String s) {
         return s == null ? 0 : s.replaceAll("\\s+", "").length();
+    }
+
+    private static boolean isPlainText(String contentType) {
+        return contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("text/plain");
     }
 
     private static boolean isPdf(String contentType, String name) {

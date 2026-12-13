@@ -314,7 +314,9 @@ public class ScanInboxService {
     /** Sender/date/subject of a mail attachment for the prompt; null for scans. */
     static String mailContext(ScanInboxItem i) {
         if (!i.isMail()) return null;
-        StringBuilder sb = new StringBuilder("Anhang einer E-Mail");
+        boolean body = i.getContentType() != null && i.getContentType().startsWith("text/plain")
+                && i.getSourceName() != null && i.getSourceName().endsWith(".txt");
+        StringBuilder sb = new StringBuilder(body ? "Text (nicht Anhang) einer E-Mail" : "Anhang einer E-Mail");
         if (StringUtils.hasText(i.getMailFrom())) sb.append(" von ").append(i.getMailFrom());
         if (i.getMailDate() != null) sb.append(" vom ").append(MAIL_DATE.format(i.getMailDate()));
         if (StringUtils.hasText(i.getMailSubject())) sb.append(", Betreff: \"").append(i.getMailSubject()).append('"');

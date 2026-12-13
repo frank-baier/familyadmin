@@ -22,6 +22,37 @@ import static org.mockito.Mockito.mock;
 class MailInboxPollerTest {
 
     @Test
+    void htmlBookingMailIsRecognisedAsTravelBooking() throws Exception {
+        MimeMessage msg = new MimeMessage(Session.getInstance(new Properties()));
+        MimeMultipart alt = new MimeMultipart("alternative");
+        MimeBodyPart html = new MimeBodyPart();
+        html.setText("<html><body><h1>Buchungsbestätigung</h1><p>Ihr Flug MS774 von Zürich (ZRH) nach "
+                + "Kairo (CAI) am 25.01.2027 um 13:55 Uhr ist bestätigt. Buchungsnummer: ABC123. "
+                + "Bitte seien Sie zwei Stunden vor Abflug am Flughafen. Gute Reise wünscht Ihr Team.</p>"
+                + "</body></html>", "utf-8", "html");
+        alt.addBodyPart(html);
+        MimeMultipart mixed = new MimeMultipart("mixed");
+        MimeBodyPart altWrapper = new MimeBodyPart();
+        altWrapper.setContent(alt);
+        mixed.addBodyPart(altWrapper);
+        mixed.addBodyPart(part("agb.pdf", "application/pdf", Part.ATTACHMENT, null));
+        msg.setContent(mixed);
+        msg.saveChanges();
+
+        String body = MailInboxPoller.bodyText(msg);
+        assertThat(body).contains("MS774").doesNotContain("<p>");
+        assertThat(MailInboxPoller.isTravelBooking("Ihre Buchung", body)).isTrue();
+    }
+
+    @Test
+    void ordinaryMailIsNoTravelBooking() {
+        String body = "Hallo zusammen, die neuen Preise für das Training gelten ab Januar. "
+                + "Bitte meldet euch bis Freitag an, damit wir planen können. ".repeat(3);
+        assertThat(MailInboxPoller.isTravelBooking("Newsletter Dezember", body)).isFalse();
+    }
+
+
+    @Test
     void onlyRealAttachmentsAreCollected() throws Exception {
         MimeMessage msg = new MimeMessage(Session.getInstance(new Properties()));
         MimeMultipart related = new MimeMultipart("related");
