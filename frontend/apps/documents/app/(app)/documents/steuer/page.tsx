@@ -58,6 +58,9 @@ const STATE_ICON: Record<ItemState, { icon: string; cls: string; label: string }
   skip: { icon: '–', cls: 'bg-slate-100 text-slate-400', label: 'entfällt' },
 };
 
+/** Nothing left to do: found in the folder, done by hand or not needed. */
+const isClosed = (s: ItemState) => s === 'found' || s === 'done' || s === 'skip';
+
 const ORDER: Record<ItemState, number> = { missing: 0, partial: 1, unknown: 2, found: 3, done: 4, skip: 5 };
 
 function JobLine({ job, running, label }: { job: JobInfo; running: string; label: string }) {
@@ -341,8 +344,7 @@ export default function TaxPage() {
     if (!data) return [];
     const byRubric = new Map<string, TaxItem[]>();
     for (const i of data.items) {
-      const st = itemState(i);
-      if (hideDone && (st === 'done' || st === 'skip')) continue;
+      if (hideDone && isClosed(itemState(i))) continue;
       const r = i.rubric ?? 'Sonstiges';
       byRubric.set(r, [...(byRubric.get(r) ?? []), i]);
     }
@@ -368,7 +370,7 @@ export default function TaxPage() {
   const states = data.items.map(itemState);
   const missing = states.filter((s) => s === 'missing' || s === 'partial').length;
   const ok = states.filter((s) => s === 'found' || s === 'done').length;
-  const closedCount = states.filter((s) => s === 'done' || s === 'skip').length;
+  const closedCount = states.filter(isClosed).length;
   const pendingHints = data.hintItems.filter((h) => h.status === 'PENDING');
   const decidedHints = data.hintItems.filter((h) => h.status !== 'PENDING');
   const y = data.year;

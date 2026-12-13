@@ -44,7 +44,7 @@ public class TaxAiService {
     /** An item of the checklist as the model returns it. */
     public record GeneratedItem(String rubric, String title, String person, String note,
                                 TaxChecklistItem.Source source, TaxChecklistItem.AiStatus status,
-                                List<String> matchedFiles, List<String> priorFiles) {}
+                                List<String> matchedFiles, List<String> priorFiles, String decided) {}
 
     /** Status the model gives to an item the user added by hand. */
     public record ManualVerdict(String key, TaxChecklistItem.AiStatus status, List<String> matchedFiles) {}
@@ -64,7 +64,7 @@ public class TaxAiService {
     /** What the checklist prompt is built from; paths are relative to "Dokumente". */
     public record ChecklistInput(int year, List<String> currentFiles, List<String> priorFiles,
                                  List<String> returnItems, Map<String, String> manualItems,
-                                 String returnSummary) {}
+                                 Map<String, String> decidedItems, String returnSummary) {}
 
     public TaxAiService(@Value("${anthropic.api-key:}") String apiKey,
                         @Value("${tax.anthropic-model:claude-opus-5-5}") String model,
@@ -172,6 +172,11 @@ public class TaxAiService {
             Bezieht sich ein Beleg auf ein anderes Jahr (z. B. "…_2025" im Ordner 2024), passt er
             nicht. Jahresbescheinigungen kommen oft erst im Folgejahr – das ist normal.
 
+            Vom Benutzer bereits entschiedene Einträge (Liste "ENTSCHIEDEN", falls vorhanden): Diese
+            Entscheidungen sind verbindlich. Gibt es den Eintrag weiterhin, übernimm rubric, title und
+            person UNVERÄNDERT und setze "decided" auf seinen Schlüssel (z. B. "d3"). Jeder Schlüssel
+            höchstens einmal. Für alle anderen items ist "decided" null.
+
             Außerdem: Auffälligkeiten im aktuellen Ordner (Beleg in falscher Rubrik, vermutlich
             nicht absetzbar, falsches Jahr, doppelt) als Zeilen im summary, jede beginnend mit "⚠ ".
 
@@ -181,7 +186,8 @@ public class TaxAiService {
                         "note": "kurzer Hinweis, was genau gebraucht wird/woher"|null,
                         "source": "PRIOR_YEAR"|"RETURN"|"BASELINE",
                         "status": "FOUND"|"PARTIAL"|"MISSING",
-                        "matchedFiles": ["Behörden/Finanzamt/…"], "priorFiles": ["Dateiname im Vorjahr"]}],
+                        "matchedFiles": ["Behörden/Finanzamt/…"], "priorFiles": ["Dateiname im Vorjahr"],
+                        "decided": "d1"|null}],
              "manual": [{"key": "m1", "status": "FOUND"|"PARTIAL"|"MISSING", "matchedFiles": []}]}
             Sortiere items nach Rubrik. title kurz und konkret (Aussteller + Belegart).
             """;
@@ -203,6 +209,11 @@ public class TaxAiService {
         if (!in.manualItems().isEmpty()) {
             sb.append("Vom Benutzer selbst angelegte Einträge (nicht in items wiederholen, nur in manual bewerten):\n");
             in.manualItems().forEach((k, v) -> sb.append("- ").append(k).append(": ").append(v).append('\n'));
+            sb.append('\n');
+        }
+        if (!in.decidedItems().isEmpty()) {
+            sb.append("ENTSCHIEDEN (Schlüssel: Rubrik | Titel | Person | Entscheidung):\n");
+            in.decidedItems().forEach((k, v) -> sb.append("- ").append(k).append(": ").append(v).append('\n'));
             sb.append('\n');
         }
         sb.append("AKTUELLER Ordner (Steuerunterlagen ").append(in.year()).append(" und Finanzamt/")
@@ -394,7 +405,7 @@ public class TaxAiService {
         }
         return new GeneratedItem(TaxRubrics.normalise(text(n, "rubric")), cut(title, 300), cut(text(n, "person"), 60),
                 text(n, "note"), source, aiStatus(text(n, "status")),
-                strings(n.path("matchedFiles")), strings(n.path("priorFiles")));
+                strings(n.path("matchedFiles")), strings(n.path("priorFiles")), text(n, "decided"));
     }
 
     static TaxChecklistItem.AiStatus aiStatus(String s) {

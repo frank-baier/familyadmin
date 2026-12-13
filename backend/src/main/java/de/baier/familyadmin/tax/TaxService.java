@@ -260,7 +260,7 @@ public class TaxService {
 
     /** Everything the comparison needs, plus the listing timestamp it is based on. */
     public record ChecklistContext(TaxAiService.ChecklistInput input, Instant listingAt,
-                                   Map<String, UUID> manualKeys) {}
+                                   Map<String, UUID> manualKeys, Map<String, UUID> decidedKeys) {}
 
     @Transactional(readOnly = true)
     public ChecklistContext checklistContext(UUID ownerId, int year) {
@@ -286,42 +286,68 @@ public class TaxService {
             manual.put(key, String.join(" | ", Objects.toString(i.getRubric(), "?"), i.getTitle(),
                     Objects.toString(i.getPerson(), "–"), Objects.toString(i.getNote(), "")));
         }
+        // Items the user already decided on: the model must keep them recognisable.
+        Map<String, String> decided = new LinkedHashMap<>();
+        Map<String, UUID> decidedKeys = new HashMap<>();
+        int d = 1;
+        for (TaxChecklistItem i : itemRepository.findByOwnerIdAndTaxYearOrderByPositionAscCreatedAtAsc(ownerId, year)) {
+            if (i.getSource() == TaxChecklistItem.Source.MANUAL || i.getUserStatus() == null) continue;
+            String key = "d" + d++;
+            decidedKeys.put(key, i.getId());
+            decided.put(key, String.join(" | ", Objects.toString(i.getRubric(), "?"), i.getTitle(),
+                    Objects.toString(i.getPerson(), "–"),
+                    i.getUserStatus() == TaxChecklistItem.UserStatus.DONE ? "erledigt" : "nicht relevant"));
+        }
         Instant listingAt = listingRepository.findById(new TaxYearKey(ownerId, year))
                 .map(TaxFolderListing::getUpdatedAt).orElse(null);
         return new ChecklistContext(new TaxAiService.ChecklistInput(year, current, prior, returnItems, manual,
-                state != null ? state.getReturnSummary() : null), listingAt, manualKeys);
+                decided, state != null ? state.getReturnSummary() : null), listingAt, manualKeys, decidedKeys);
     }
 
-    /** Replaces the generated items; the user's DONE/NOT_NEEDED marks are carried over. */
+    /**
+     * Replaces the generated items. The user's DONE/NOT_NEEDED marks are never lost: a new item takes
+     * the mark of the decided item the model points to ({@code decided}), else of one with the same
+     * rubric/title/person, else of one in the same rubric sharing a prior-year file. Decided items no
+     * new item claimed are kept as they are.
+     */
     public void saveChecklist(UUID ownerId, int year, ChecklistContext ctx, TaxAiService.ChecklistResult result) {
         List<TaxChecklistItem> old = itemRepository.findByOwnerIdAndTaxYearOrderByPositionAscCreatedAtAsc(ownerId, year);
-        Map<String, TaxChecklistItem.UserStatus> marks = new HashMap<>();
+        Map<UUID, TaxChecklistItem> decided = new LinkedHashMap<>();
         for (TaxChecklistItem i : old) {
-            if (i.getSource() == TaxChecklistItem.Source.MANUAL || i.getUserStatus() == null) continue;
-            marks.put(key(i.getRubric(), i.getTitle(), i.getPerson()), i.getUserStatus());
-            List<String> prior = readList(i.getPriorFiles());
-            if (!prior.isEmpty()) marks.putIfAbsent(priorKey(i.getRubric(), prior), i.getUserStatus());
+            if (i.getSource() != TaxChecklistItem.Source.MANUAL && i.getUserStatus() != null) decided.put(i.getId(), i);
         }
-        itemRepository.deleteAll(old.stream().filter(i -> i.getSource() != TaxChecklistItem.Source.MANUAL).toList());
+        Set<UUID> claimed = new HashSet<>();
 
         Set<String> known = new HashSet<>(ctx.input().currentFiles());
         int position = 1;
         Instant now = Instant.now();
+        List<TaxChecklistItem> fresh = new ArrayList<>();
         for (GeneratedItem g : result.items()) {
             List<String> matched = knownPaths(g.matchedFiles(), known);
-            TaxChecklistItem.UserStatus mark = marks.getOrDefault(key(g.rubric(), g.title(), g.person()),
-                    g.priorFiles().isEmpty() ? null : marks.get(priorKey(g.rubric(), g.priorFiles())));
-            itemRepository.save(TaxChecklistItem.builder()
+            TaxChecklistItem from = decidedMatch(g, ctx.decidedKeys(), decided, claimed);
+            if (from != null) claimed.add(from.getId());
+            fresh.add(TaxChecklistItem.builder()
                     .ownerId(ownerId).taxYear(year)
                     .rubric(g.rubric()).title(g.title()).person(g.person()).note(g.note())
                     .source(g.source())
                     .aiStatus(g.status() == TaxChecklistItem.AiStatus.FOUND && matched.isEmpty()
                             ? TaxChecklistItem.AiStatus.UNKNOWN : g.status())
                     .matchedFiles(write(matched)).priorFiles(write(g.priorFiles()))
-                    .userStatus(mark)
+                    .userStatus(from != null ? from.getUserStatus() : null)
                     .position(position++)
                     .createdAt(now).updatedAt(now)
                     .build());
+        }
+        itemRepository.deleteAll(old.stream()
+                .filter(i -> i.getSource() != TaxChecklistItem.Source.MANUAL)
+                .filter(i -> !decided.containsKey(i.getId()) || claimed.contains(i.getId()))
+                .toList());
+        itemRepository.flush();
+        itemRepository.saveAll(fresh);
+        for (TaxChecklistItem i : decided.values()) {
+            if (claimed.contains(i.getId())) continue;
+            i.setPosition(position++);
+            i.setUpdatedAt(now);
         }
         for (TaxAiService.ManualVerdict v : result.manual()) {
             UUID id = ctx.manualKeys().get(v.key());
@@ -351,6 +377,28 @@ public class TaxService {
             if (known.contains(full) && !out.contains(full)) out.add(full);
         }
         return out;
+    }
+
+    /** The decided item whose mark a new item inherits, or null. */
+    TaxChecklistItem decidedMatch(GeneratedItem g, Map<String, UUID> decidedKeys,
+                                         Map<UUID, TaxChecklistItem> decided, Set<UUID> claimed) {
+        if (g.decided() != null) {
+            UUID id = decidedKeys.get(g.decided().strip());
+            TaxChecklistItem i = id != null ? decided.get(id) : null;
+            if (i != null && !claimed.contains(i.getId())) return i;
+        }
+        String k = key(g.rubric(), g.title(), g.person());
+        for (TaxChecklistItem i : decided.values()) {
+            if (!claimed.contains(i.getId()) && key(i.getRubric(), i.getTitle(), i.getPerson()).equals(k)) return i;
+        }
+        if (g.priorFiles().isEmpty()) return null;
+        Set<String> prior = g.priorFiles().stream().map(TaxService::norm).collect(Collectors.toSet());
+        String rubric = norm(TaxRubrics.normalise(g.rubric()));
+        for (TaxChecklistItem i : decided.values()) {
+            if (claimed.contains(i.getId()) || !norm(TaxRubrics.normalise(i.getRubric())).equals(rubric)) continue;
+            if (readList(i.getPriorFiles()).stream().map(TaxService::norm).anyMatch(prior::contains)) return i;
+        }
+        return null;
     }
 
     static String key(String rubric, String title, String person) {
