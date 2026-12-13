@@ -2,6 +2,8 @@ package de.baier.familyadmin.tax;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.anthropic.core.http.StreamResponse;
+import com.anthropic.helpers.MessageAccumulator;
 import com.anthropic.models.messages.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -206,7 +208,7 @@ public class TaxAiService {
         sb.append("AKTUELLER Ordner (Steuerunterlagen ").append(in.year()).append(" und Finanzamt/")
                 .append(in.year()).append("):\n").append(lines(in.currentFiles()));
 
-        Answer a = call(List.of(textBlock(sb.toString())), 24_000L, OutputConfig.Effort.MEDIUM);
+        Answer a = call(List.of(textBlock(sb.toString())), 64_000L, OutputConfig.Effort.MEDIUM);
         JsonNode json = parseJson(a.text());
         List<GeneratedItem> items = new ArrayList<>();
         for (JsonNode n : json.path("items")) {
@@ -312,7 +314,7 @@ public class TaxAiService {
         }
         content.add(textBlock(RETURN_TASK.formatted(returnYear, returnYear + 1)));
 
-        Answer a = call(content, 16_000L, OutputConfig.Effort.MEDIUM);
+        Answer a = call(content, 32_000L, OutputConfig.Effort.MEDIUM);
         JsonNode json = parseJson(a.text());
         List<GeneratedItem> items = new ArrayList<>();
         for (JsonNode n : json.path("items")) {
@@ -329,14 +331,21 @@ public class TaxAiService {
 
     private Answer call(List<ContentBlockParam> content, long maxTokens, OutputConfig.Effort effort) {
         if (client == null) throw new IllegalStateException("ANTHROPIC_API_KEY ist nicht konfiguriert");
-        Message message = client.messages().create(MessageCreateParams.builder()
+        MessageCreateParams params = MessageCreateParams.builder()
                 .model(model)
                 .maxTokens(maxTokens)
                 .outputConfig(OutputConfig.builder().effort(effort).build())
                 .systemOfTextBlockParams(List.of(TextBlockParam.builder().text(FAMILY)
                         .cacheControl(CacheControlEphemeral.builder().build()).build()))
                 .addUserMessageOfContentBlockParams(content)
-                .build());
+                .build();
+        // Streamed: thinking counts towards max_tokens, so the caps are large and a
+        // non-streaming request of that size would risk the HTTP timeout.
+        MessageAccumulator acc = MessageAccumulator.create();
+        try (StreamResponse<RawMessageStreamEvent> stream = client.messages().createStreaming(params)) {
+            stream.stream().forEach(acc::accumulate);
+        }
+        Message message = acc.message();
         if (message.stopReason().map(r -> r.equals(StopReason.REFUSAL)).orElse(false)) {
             throw new IllegalStateException("Claude hat die Anfrage abgelehnt");
         }
