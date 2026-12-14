@@ -108,18 +108,62 @@ public class MailInboxPoller {
         }
     }
 
-    private int doPoll(User owner) throws MessagingException {
+    /**
+     * Looks again at every mail received in the last {@code days} days, also mails seen
+     * before (e.g. to pick up booking texts from before that feature existed). The UID
+     * watermark stays as it is; attachments and texts already in the inbox are skipped by
+     * their sha256. Returns the number of new items, or -1 if a poll is already running.
+     */
+    public int rescan(int days) throws MessagingException {
+        if (!isConfigured()) throw new IllegalStateException("Mail-Posteingang ist nicht konfiguriert");
+        if (!lock.tryLock()) return -1;
+        try {
+            User owner = userRepository.findByEmail(ownerEmail)
+                    .orElseThrow(() -> new IllegalStateException("Owner user not found: " + ownerEmail));
+            try (Store store = connect()) {
+                Folder folder = store.getFolder(folderName);
+                folder.open(Folder.READ_ONLY);
+                try {
+                    UIDFolder uids = (UIDFolder) folder;
+                    long validity = uids.getUIDValidity();
+                    Date since = Date.from(Instant.now().minus(days, ChronoUnit.DAYS));
+                    Message[] messages = folder.search(new ReceivedDateTerm(ComparisonTerm.GE, since));
+                    log.info("Mail inbox: rescanning {} mail(s) from the last {} days", messages.length, days);
+                    int created = 0;
+                    for (Message m : messages) {
+                        long uid = uids.getUID(m);
+                        try {
+                            created += processMessage(m, uid, validity, owner, true);
+                        } catch (Exception e) {
+                            log.error("Mail inbox: could not process mail UID {}: {}", uid, e.getMessage());
+                        }
+                    }
+                    log.info("Mail inbox: rescan created {} new item(s)", created);
+                    return created;
+                } finally {
+                    folder.close(false);
+                }
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private Store connect() throws MessagingException {
         Properties props = new Properties();
         props.put("mail.store.protocol", "imaps");
         props.put("mail.imaps.ssl.checkserveridentity", "true");
         props.put("mail.imaps.connectiontimeout", "20000");
         props.put("mail.imaps.timeout", "60000");
-        Session session = Session.getInstance(props);
+        Store store = Session.getInstance(props).getStore("imaps");
+        store.connect(host, port, username, password);
+        return store;
+    }
 
+    private int doPoll(User owner) throws MessagingException {
         String account = username + "@" + host + "/" + folderName;
         int created = 0;
-        try (Store store = session.getStore("imaps")) {
-            store.connect(host, port, username, password);
+        try (Store store = connect()) {
             Folder folder = store.getFolder(folderName);
             folder.open(Folder.READ_ONLY);
             try {
@@ -157,7 +201,7 @@ public class MailInboxPoller {
                     // "n:*" always returns the newest mail, even if it is older than n.
                     if (uid <= lastUid || uid >= uidNext) continue;
                     try {
-                        created += processMessage(m, uid, validity, owner);
+                        created += processMessage(m, uid, validity, owner, false);
                     } catch (Exception e) {
                         log.error("Mail inbox: could not process mail UID {}: {}", uid, e.getMessage());
                     }
@@ -172,12 +216,12 @@ public class MailInboxPoller {
         return created;
     }
 
-    private int processMessage(Message m, long uid, long validity, User owner) throws Exception {
+    private int processMessage(Message m, long uid, long validity, User owner, boolean again) throws Exception {
         String[] ids = m.getHeader("Message-ID");
         String messageId = ids != null && ids.length > 0 && StringUtils.hasText(ids[0])
                 ? ids[0].strip() : "uid:" + validity + ":" + uid;
         if (messageId.length() > 998) messageId = messageId.substring(0, 998);
-        if (scanInboxService.mailKnown(owner, messageId)) return 0;
+        if (!again && scanInboxService.mailKnown(owner, messageId)) return 0;
 
         List<Part> attachments = new ArrayList<>();
         collectAttachments(m, attachments, 0);

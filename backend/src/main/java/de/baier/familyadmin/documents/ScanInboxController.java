@@ -56,11 +56,14 @@ public class ScanInboxController {
     /** Check the mailbox now instead of waiting for the next scheduled poll. */
     @PostMapping("/mail/poll")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Integer> pollMail() {
+    public Map<String, Integer> pollMail(@RequestParam(required = false) Integer rescanDays) {
         if (!mailInboxPoller.isConfigured()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Kein Postfach konfiguriert");
         }
         try {
+            if (rescanDays != null) {
+                return Map.of("created", mailInboxPoller.rescan(Math.max(1, Math.min(rescanDays, 31))));
+            }
             return Map.of("created", mailInboxPoller.poll());
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Postfach nicht erreichbar: " + e.getMessage());
