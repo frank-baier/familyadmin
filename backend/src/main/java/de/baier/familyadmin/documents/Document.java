@@ -60,6 +60,10 @@ public class Document {
     @Column(name = "ai_summary", columnDefinition = "TEXT")
     private String aiSummary;
 
+    /** Path below iCloud "Dokumente" when known (Scan-Eingang, mail, moves from the app). */
+    @Column(name = "vault_path", length = 1536)
+    private String vaultPath;
+
     @Column(name = "indexing_skipped", nullable = false)
     @Builder.Default
     private boolean indexingSkipped = false;

@@ -12,6 +12,8 @@ export interface Document {
   year: number | null;
   downloadUrl: string;
   createdAt: string;
+  /** Path below iCloud "Dokumente" when known */
+  vaultPath?: string | null;
 }
 
 export interface DocumentTreeNode {
@@ -98,6 +100,46 @@ export function uploadDocument(file: File): Promise<Document> {
   const formData = new FormData();
   formData.append('file', file);
   return apiFetchMultipart<Document>('/api/documents', formData);
+}
+
+/** Open move of a document: the Mac moves the file in iCloud, then the archive follows. */
+export interface Relocation {
+  id: string;
+  documentId: string;
+  status: 'PENDING' | 'FAILED';
+  targetFolder: string;
+  targetFilename: string;
+  error: string | null;
+  createdAt: string;
+}
+
+export function getRelocations(): Promise<Relocation[]> {
+  return apiFetch<Relocation[]>('/api/documents/relocations');
+}
+
+export function relocateDocument(id: string, folder: string, filename: string): Promise<Relocation> {
+  return apiFetch<Relocation>(`/api/documents/${id}/relocate`, {
+    method: 'POST',
+    body: JSON.stringify({ folder, filename }),
+  });
+}
+
+export function cancelRelocation(id: string): Promise<void> {
+  return apiFetch<void>(`/api/documents/${id}/relocate`, { method: 'DELETE' });
+}
+
+/** Folder of a document below "Dokumente": known path, else rebuilt from its metadata. */
+export function documentFolder(doc: Document): string {
+  if (doc.vaultPath) {
+    const i = doc.vaultPath.lastIndexOf('/');
+    return i > 0 ? doc.vaultPath.slice(0, i) : '';
+  }
+  // Only a starting point for the dialog: "Reisen/2025/Thailand" (year first) unless the
+  // subcategory is a folder path ("Finanzen/Versicherung/Barmer/2026").
+  const parts = doc.subcategory?.includes('/')
+    ? [doc.category, doc.subcategory, doc.year]
+    : [doc.category, doc.year, doc.subcategory];
+  return parts.filter((p) => p != null && p !== '').join('/');
 }
 
 export function deleteDocument(id: string): Promise<void> {

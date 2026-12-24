@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { createContext, useContext, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   getDocuments,
@@ -11,7 +11,12 @@ import {
   deleteDocument,
   reindexUnindexed,
   formatFileSize,
+  getRelocations,
+  relocateDocument,
+  cancelRelocation,
+  documentFolder,
   type Document,
+  type Relocation,
   type DocumentTreeNode,
   type PagedDocuments,
 } from '@/lib/documents';
@@ -23,7 +28,7 @@ import {
   type ShareableUser,
 } from '@familyadmin/shared/document-shares';
 import { ApiError, apiFetchBlob, openBlobInNewTab } from '@familyadmin/shared/api';
-import { getScanStatus } from '@/lib/scan-inbox';
+import { getScanFolders, getScanStatus } from '@/lib/scan-inbox';
 import DocumentSearch from '@/components/DocumentSearch';
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
@@ -133,6 +138,72 @@ function UploadZone({ onUpload, uploading }: { onUpload: (f: File) => Promise<vo
   );
 }
 
+// ─── Moving (archive ↔ iCloud) ────────────────────────────────────────────────
+
+interface RelocationApi {
+  byDoc: Map<string, Relocation>;
+  openMove: (doc: Document) => void;
+  cancel: (docId: string) => void;
+}
+
+const RelocationContext = createContext<RelocationApi | null>(null);
+
+const inputCls = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-300';
+
+function MoveDialog({ doc, folders, onClose, onSaved }: {
+  doc: Document; folders: string[]; onClose: () => void; onSaved: (r: Relocation) => void;
+}) {
+  const [folder, setFolder] = useState(documentFolder(doc));
+  const [filename, setFilename] = useState(doc.filename);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true); setError(null);
+    try {
+      onSaved(await relocateDocument(doc.id, folder.trim(), filename.trim()));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Server nicht erreichbar');
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/30 p-4" onClick={onClose}>
+      <form onSubmit={save} onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl space-y-3">
+        <div>
+          <h2 className="text-base font-semibold text-slate-800">Verschieben / umbenennen</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Der Mac verschiebt die Datei in iCloud „Dokumente“ genauso (nichts wird gelöscht oder überschrieben).
+            Danach erscheint sie hier im neuen Ordner.
+          </p>
+        </div>
+        <label className="block text-xs font-medium text-slate-600">
+          Ordner (unter Dokumente)
+          <input className={inputCls + ' mt-1'} list="move-folders" value={folder} required
+            onChange={(e) => setFolder(e.target.value)} />
+        </label>
+        <datalist id="move-folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
+        <label className="block text-xs font-medium text-slate-600">
+          Dateiname
+          <input className={inputCls + ' mt-1'} value={filename} required onChange={(e) => setFilename(e.target.value)} />
+        </label>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose}
+            className="px-3 py-1.5 rounded-lg text-sm text-slate-600 hover:bg-slate-100">Abbrechen</button>
+          <button type="submit" disabled={saving || !folder.trim() || !filename.trim()}
+            className="px-3 py-1.5 rounded-lg text-sm font-medium text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50">
+            {saving ? 'Speichern…' : 'Verschieben'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 // ─── Document row ─────────────────────────────────────────────────────────────
 
 function DocRow({
@@ -147,6 +218,9 @@ function DocRow({
     });
   }
 
+  const relocation = useContext(RelocationContext);
+  const move = relocation?.byDoc.get(doc.id);
+
   return (
     <div className="flex items-center gap-2.5 py-2.5 px-3 hover:bg-slate-50/60 rounded-xl transition-colors group"
       style={{ paddingLeft: `${12 + indent * 20}px` }}>
@@ -160,9 +234,34 @@ function DocRow({
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-slate-800 truncate">{doc.filename}</p>
           <p className="text-xs text-slate-400 mt-0.5">{formatFileSize(doc.fileSize)} · {formatDate(doc.createdAt)}</p>
+          {move && (
+            <p className={`text-xs mt-0.5 ${move.status === 'FAILED' ? 'text-red-600' : 'text-amber-700'}`}>
+              {move.status === 'FAILED'
+                ? `Verschieben fehlgeschlagen: ${move.error ?? 'unbekannter Fehler'}`
+                : `Wird in iCloud verschoben nach ${move.targetFolder}/${move.targetFilename} …`}
+            </p>
+          )}
         </div>
       </button>
+      {move && (
+        <button type="button" onClick={() => relocation?.cancel(doc.id)}
+          className="text-xs text-slate-500 hover:text-slate-700 underline shrink-0">
+          {move.status === 'FAILED' ? 'Verwerfen' : 'Abbrechen'}
+        </button>
+      )}
       <div className="flex items-center gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 transition-opacity">
+        {relocation && (
+          <button
+            onClick={() => relocation.openMove(doc)}
+            className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-amber-50 flex items-center justify-center text-slate-500 hover:text-amber-600 transition-colors"
+            title="Verschieben / umbenennen (auch in iCloud)"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z" />
+            </svg>
+          </button>
+        )}
         <button
           onClick={() => onDownload(doc)}
           className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 transition-colors"
@@ -707,6 +806,12 @@ export default function DocumentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
+  // Moves (archive ↔ iCloud)
+  const [relocations, setRelocations] = useState<Relocation[]>([]);
+  const [moveDoc, setMoveDoc] = useState<Document | null>(null);
+  const [folders, setFolders] = useState<string[]>([]);
+  const pendingCount = useRef(0);
+
   // Unindexed documents
   const [unindexed, setUnindexed] = useState<Document[]>([]);
   const [unindexedLoading, setUnindexedLoading] = useState(true);
@@ -727,7 +832,50 @@ export default function DocumentsPage() {
     loadTree();
     loadUnindexed();
     loadShares();
+    loadRelocations();
   }, []);
+
+  // While the Mac still has moves to do, look again every 30 s; when one is done the
+  // document sits in its new folder → reload the tree.
+  const hasPending = relocations.some((r) => r.status === 'PENDING');
+  useEffect(() => {
+    if (!hasPending) return;
+    const t = setInterval(loadRelocations, 30_000);
+    return () => clearInterval(t);
+  }, [hasPending]);
+
+  async function loadRelocations() {
+    try {
+      const list = await getRelocations();
+      const pending = list.filter((r) => r.status === 'PENDING').length;
+      if (pending < pendingCount.current) {
+        setDocsMap(new Map());
+        loadTree();
+      }
+      pendingCount.current = pending;
+      setRelocations(list);
+    } catch (e) {
+      console.warn('loadRelocations failed:', e);
+    }
+  }
+
+  function openMove(doc: Document) {
+    setMoveDoc(doc);
+    if (folders.length === 0) getScanFolders().then(setFolders).catch(() => {});
+  }
+
+  async function handleCancelMove(docId: string) {
+    try {
+      await cancelRelocation(docId);
+      await loadRelocations();
+    } catch { setError('Abbrechen fehlgeschlagen.'); }
+  }
+
+  const relocationApi: RelocationApi = {
+    byDoc: new Map(relocations.map((r) => [r.documentId, r])),
+    openMove,
+    cancel: handleCancelMove,
+  };
 
   async function loadTree() {
     setLoading(true);
@@ -889,7 +1037,12 @@ export default function DocumentsPage() {
   }
 
   return (
+    <RelocationContext.Provider value={relocationApi}>
     <div className="max-w-4xl mx-auto">
+      {moveDoc && (
+        <MoveDialog doc={moveDoc} folders={folders} onClose={() => setMoveDoc(null)}
+          onSaved={() => { setMoveDoc(null); loadRelocations(); }} />
+      )}
       {/* Header */}
       <div className="flex items-start justify-between mb-6 gap-4">
         <div>
@@ -1032,5 +1185,6 @@ export default function DocumentsPage() {
       )}
       </>)}
     </div>
+    </RelocationContext.Provider>
   );
 }

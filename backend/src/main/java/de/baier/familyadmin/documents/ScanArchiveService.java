@@ -69,6 +69,7 @@ public class ScanArchiveService {
                 vp.filename(), vp.category(), vp.subcategory(), vp.year());
         if (existing.isPresent()) {
             Document doc = existing.get();
+            doc.setVaultPath(finalPath);
             if (summary != null && !summary.equals(doc.getAiSummary())) {
                 doc.setAiSummary(summary);
                 UUID id = doc.getId();
@@ -81,6 +82,7 @@ public class ScanArchiveService {
                 item.isMail() ? DocumentSource.EMAIL : DocumentSource.SCAN,
                 item.isMail() ? item.getMailSubject() : null,
                 vp.category(), vp.subcategory(), vp.year(), summary);
+        doc.setVaultPath(finalPath);
         log.info("Scan '{}' archived as {} ({} / {} / {})", vp.filename(), doc.getId(),
                 vp.category(), vp.subcategory(), vp.year());
         return doc.getId();

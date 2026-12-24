@@ -17,7 +17,9 @@ public record DocumentResponse(
         Integer year,
         UserResponse uploadedBy,
         String downloadUrl,
-        Instant createdAt
+        Instant createdAt,
+        /** Path below iCloud "Dokumente" when known, else null. */
+        String vaultPath
 ) {
     public static DocumentResponse from(Document doc, UUID tripId) {
         return new DocumentResponse(
@@ -32,7 +34,8 @@ public record DocumentResponse(
                 doc.getYear(),
                 UserResponse.from(doc.getUploadedBy()),
                 "/api/trips/" + tripId + "/documents/" + doc.getId() + "/download",
-                doc.getCreatedAt()
+                doc.getCreatedAt(),
+                doc.getVaultPath()
         );
     }
 
@@ -49,7 +52,8 @@ public record DocumentResponse(
                 doc.getYear(),
                 UserResponse.from(doc.getUploadedBy()),
                 "/api/documents/" + doc.getId() + "/download",
-                doc.getCreatedAt()
+                doc.getCreatedAt(),
+                doc.getVaultPath()
         );
     }
 }
