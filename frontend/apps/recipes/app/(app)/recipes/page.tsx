@@ -6,8 +6,9 @@ import { useRouter } from 'next/navigation';
 import { RecipeCard } from '@/components/recipes/RecipeCard';
 import { CookSessionBar } from '@/components/recipes/CookSessionBar';
 import { EditableStarRating } from '@/components/recipes/EditableStarRating';
-import { addToCookSession, removeFromCookSession } from '@/lib/cook-session';
-import { getRecipes, searchRecipes, importPaprikaFile, importFromUrl, updateRecipeRating, deleteRecipe } from '@/lib/recipes';
+import { addToCookSession, removeFromCookSession, useCookSession } from '@/lib/cook-session';
+import type { CookSessionEntry } from '@/lib/cook-session';
+import { getRecipes, searchRecipes, importPaprikaFile, importFromUrl, getCompanions, updateRecipeRating, deleteRecipe } from '@/lib/recipes';
 import type { Recipe, PaprikaImportResult, UrlImportResult } from '@/lib/recipes';
 import { useUser } from '@familyadmin/shared/user-context';
 import { useViewMode } from '@familyadmin/shared/use-view-mode';
@@ -175,6 +176,13 @@ export default function RecipesPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // Titles of selected recipes — a new search drops them from `recipes` while they stay selected
   const selectedTitlesRef = useRef(new Map<string, string>());
+  // Recipes cooked together with the selected ones last time. Kept apart from selectedIds:
+  // they are only preselected for cooking and must never be part of a bulk delete.
+  const [companions, setCompanions] = useState<Map<string, CookSessionEntry[]>>(new Map());
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+  const companionLookups = useRef(new Map<string, Promise<CookSessionEntry[]>>());
+  const cookSession = useCookSession();
+  const suggestions = suggestedFor(selectedIds, companions);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
@@ -346,14 +354,31 @@ export default function RecipesPage() {
     }
   }
 
+  function suggestedFor(selected: Set<string>, known: Map<string, CookSessionEntry[]>): CookSessionEntry[] {
+    const skip = new Set([...selected, ...dismissedIds, ...cookSession.map(e => e.id)]);
+    const result = new Map<string, CookSessionEntry>();
+    for (const id of selected) {
+      for (const c of known.get(id) ?? []) if (!skip.has(c.id)) result.set(c.id, c);
+    }
+    return Array.from(result.values());
+  }
+
   function toggleSelectMode() {
     setSelectMode(v => !v);
     setSelectedIds(new Set());
+    setCompanions(new Map());
+    setDismissedIds(new Set());
+    companionLookups.current.clear();
   }
 
   function toggleSelectRecipe(id: string) {
     const title = recipes.find(r => r.id === id)?.title;
     if (title) selectedTitlesRef.current.set(id, title);
+    if (!companionLookups.current.has(id)) {
+      const lookup = getCompanions(id).catch(() => []);
+      companionLookups.current.set(id, lookup);
+      lookup.then(found => setCompanions(prev => new Map(prev).set(id, found)));
+    }
     setSelectedIds(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -362,10 +387,16 @@ export default function RecipesPage() {
     });
   }
 
-  function handleStartCooking() {
+  async function handleStartCooking() {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
-    addToCookSession(ids.map(id => ({ id, title: selectedTitlesRef.current.get(id) ?? 'Rezept' })));
+    // The last tap's lookup may still be running
+    const found = new Map<string, CookSessionEntry[]>();
+    for (const id of ids) found.set(id, await (companionLookups.current.get(id) ?? []));
+    addToCookSession([
+      ...ids.map(id => ({ id, title: selectedTitlesRef.current.get(id) ?? 'Rezept' })),
+      ...suggestedFor(selectedIds, found),
+    ], dismissedIds.size > 0);
     router.push(`/recipes/${ids[0]}`);
   }
 
@@ -832,10 +863,45 @@ export default function RecipesPage() {
 
       {!selectMode && <CookSessionBar />}
 
-      {/* Bulk selection action bar */}
+      {/* Bulk selection action bar (the spacer keeps the last rows reachable above it) */}
+      {selectMode && <div className="h-52" aria-hidden="true" />}
       {selectMode && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-2rem)] max-w-md">
-          <div className="glass rounded-2xl px-4 py-3 shadow-lg flex items-center justify-between gap-3">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-2rem)] max-w-xl">
+          <div className="glass rounded-2xl px-4 py-3 shadow-lg">
+          {cookSession.length > 0 && (
+            <div className="mb-2">
+              <p className="text-xs font-semibold text-stone-500 mb-1">Bereits in der Kochsession</p>
+              <ul className="flex gap-1.5 overflow-x-auto" aria-label="Bereits in der Kochsession">
+                {cookSession.map(e => (
+                  <li key={e.id} className="shrink-0 max-w-[11rem] truncate rounded-lg bg-stone-900 text-white text-xs font-medium px-2.5 py-1.5">
+                    {e.title}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {suggestions.length > 0 && (
+            <div className="mb-2">
+              <p className="text-xs font-semibold text-stone-500 mb-1">Zuletzt mitgekocht – für „Kochen“ vorausgewählt</p>
+              <ul className="flex gap-1.5 overflow-x-auto" aria-label="Vorausgewählt">
+                {suggestions.map(e => (
+                  <li key={e.id} className="shrink-0 flex items-center rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs font-medium">
+                    <span className="max-w-[11rem] truncate pl-2.5 py-1.5">✓ {e.title}</span>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedIds(prev => new Set(prev).add(e.id))}
+                      aria-label={`${e.title} nicht mitkochen`}
+                      className="px-2.5 py-1.5 opacity-60 hover:opacity-100 rounded-r-lg
+                                 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                    >
+                      ✕
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-700">
               {selectedIds.size} {selectedIds.size === 1 ? 'Rezept' : 'Rezepte'} ausgewählt
             </span>
@@ -892,6 +958,7 @@ export default function RecipesPage() {
               </button>
               </div>
             )}
+          </div>
           </div>
           {bulkDeleteError && (
             <div className="mt-2 rounded-xl bg-red-50 border border-red-200 px-4 py-2 text-xs text-red-700">

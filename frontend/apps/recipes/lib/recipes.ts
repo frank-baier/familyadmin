@@ -156,6 +156,21 @@ export async function uploadPhoto(id: string, file: File): Promise<{ photoUrl: s
   return apiFetchMultipart<{ photoUrl: string }>(`/api/recipes/${id}/photo`, formData);
 }
 
+// ─── Cook session ───────────────────────────────────────────────────────────
+
+/** Recipes cooked together with this one last time */
+export async function getCompanions(id: string): Promise<{ id: string; title: string }[]> {
+  return apiFetch(`/api/recipes/${id}/companions`);
+}
+
+/** Remember these recipes as belonging together; removedIds no longer belong to them */
+export async function saveCookSession(recipeIds: string[], removedIds: string[] = []): Promise<void> {
+  return apiFetch<void>('/api/recipes/cook-session', {
+    method: 'PUT',
+    body: JSON.stringify({ recipeIds, removedIds }),
+  });
+}
+
 // ─── Paprika Import ─────────────────────────────────────────────────────────
 
 export interface PaprikaImportResult {

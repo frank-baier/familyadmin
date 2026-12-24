@@ -6,6 +6,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
@@ -26,9 +29,12 @@ public class RecipeController {
     private final RecipeService           recipeService;
     private final PaprikaImportService    paprikaImportService;
     private final RecipeUrlImportService  recipeUrlImportService;
+    private final RecipeCompanionService  recipeCompanionService;
 
     record RecipePage(List<RecipeResponse> content, int page, int totalPages, boolean hasNext) {}
     record UrlImportRequest(@NotBlank String url) {}
+    record CookSessionRequest(@NotEmpty @Size(max = 30) List<@NotNull UUID> recipeIds,
+                              @Size(max = 30) List<@NotNull UUID> removedIds) {}
     record RatingRequest(@Min(0) @Max(5) Integer rating) {}
 
     @GetMapping
@@ -75,6 +81,20 @@ public class RecipeController {
                                                          @Valid @RequestBody RatingRequest request,
                                                          @AuthenticationPrincipal User currentUser) {
         return ResponseEntity.ok(RecipeResponse.from(recipeService.updateRating(id, request.rating(), currentUser)));
+    }
+
+    /** Recipes cooked together with this one last time. */
+    @GetMapping("/{id}/companions")
+    public ResponseEntity<List<RecipeCompanionService.Companion>> getCompanions(@PathVariable UUID id) {
+        return ResponseEntity.ok(recipeCompanionService.getCompanions(id));
+    }
+
+    /** Remembers the recipes of the current cook session as belonging together. */
+    @PutMapping("/cook-session")
+    public ResponseEntity<Void> saveCookSession(@Valid @RequestBody CookSessionRequest request) {
+        recipeCompanionService.saveSession(request.recipeIds(),
+                request.removedIds() == null ? List.of() : request.removedIds());
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/share")

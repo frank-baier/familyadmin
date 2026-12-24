@@ -16,7 +16,7 @@ import { EditableStarRating } from '@/components/recipes/EditableStarRating';
 import { CookSessionBar } from '@/components/recipes/CookSessionBar';
 import { groupIngredients } from '@/lib/ingredient-groups';
 import {
-  addToCookSession, finishJump, recipeCache, removeFromCookSession, useCookSession,
+  addWithCompanions, finishJump, recipeCache, removeFromCookSession, useCookSession,
 } from '@/lib/cook-session';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -249,7 +249,7 @@ function RecipeDetail({ id }: { id: string }) {
             <button
               onClick={() => inCookSession
                 ? removeFromCookSession([recipe.id])
-                : addToCookSession([{ id: recipe.id, title: recipe.title }])}
+                : addWithCompanions({ id: recipe.id, title: recipe.title })}
               aria-pressed={inCookSession}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border
                          focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all duration-150

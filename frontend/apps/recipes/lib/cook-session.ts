@@ -3,9 +3,11 @@
 /**
  * Cook session: the recipes being cooked together right now.
  * Stored in localStorage, so it survives reloads and screen locks but stays on this device.
+ * Which recipes were cooked together is remembered on the server, for all devices.
  */
 
 import { useSyncExternalStore } from 'react';
+import { getCompanions, saveCookSession } from './recipes';
 import type { Recipe } from './recipes';
 
 export interface CookSessionEntry {
@@ -61,11 +63,33 @@ export function useCookSession(): CookSessionEntry[] {
   return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY);
 }
 
+// One after the other, so that an older set never overwrites a newer one
+let saving: Promise<void> = Promise.resolve();
+
+function remember(session: CookSessionEntry[], removedIds: string[] = []) {
+  if (session.length === 0) return;
+  const ids = session.map((e) => e.id);
+  saving = saving.then(() => saveCookSession(ids, removedIds)).catch((err) => {
+    console.error('Failed to remember cook session', err);
+  });
+}
+
 /** Appends recipes in the given order; recipes already in the session keep their place. */
-export function addToCookSession(added: CookSessionEntry[]) {
+export function addToCookSession(added: CookSessionEntry[], companionsDismissed = false) {
   const current = getSnapshot();
   const known = new Set(current.map((e) => e.id));
-  write([...current, ...added.filter((e) => !known.has(e.id))]);
+  const next = [...current, ...added.filter((e) => !known.has(e.id))];
+  write(next);
+  // A recipe cooked alone keeps its companions, unless the user turned them down
+  if (next.length > 1 || companionsDismissed) remember(next);
+}
+
+/** Adds a recipe together with the ones it was cooked with last time. */
+export async function addWithCompanions(entry: CookSessionEntry) {
+  write([...getSnapshot().filter((e) => e.id !== entry.id), entry]);
+  const companions = await getCompanions(entry.id).catch(() => null);
+  // Unknown companions (offline) must not be overwritten; the recipe may also be gone again by now
+  if (companions && getSnapshot().some((e) => e.id === entry.id)) addToCookSession(companions);
 }
 
 export function removeFromCookSession(ids: string[]) {
@@ -74,6 +98,7 @@ export function removeFromCookSession(ids: string[]) {
   if (next.length === current.length) return;
   ids.forEach((id) => scrollPositions.delete(id));
   write(next);
+  remember(next, ids);
 }
 
 export function endCookSession() {
