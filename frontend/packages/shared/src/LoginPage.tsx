@@ -4,6 +4,7 @@ import { useActionState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { login } from './auth';
+import { ApiError } from './api';
 import { resolveAfterLogin } from './login-redirect';
 
 interface LoginState { error?: string; success?: boolean; }
@@ -16,7 +17,10 @@ async function loginAction(_prev: LoginState, formData: FormData): Promise<Login
   try {
     await login(email, password);
     return { success: true };
-  } catch {
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 429) {
+      return { error: 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.' };
+    }
     return { error: 'Ungültige E-Mail oder falsches Passwort. Bitte erneut versuchen.' };
   }
 }

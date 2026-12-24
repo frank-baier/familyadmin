@@ -1,5 +1,6 @@
 package de.baier.familyadmin.auth;
 
+import de.baier.familyadmin.config.ClientIp;
 import de.baier.familyadmin.user.User;
 import de.baier.familyadmin.user.UserResponse;
 import de.baier.familyadmin.user.UserService;
@@ -11,10 +12,12 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -34,6 +37,10 @@ public class AuthController {
     private final JwtService jwtService;
     private final UserService userService;
     private final RefreshTokenService refreshTokenService;
+    private final LoginThrottle loginThrottle;
+
+    @Value("${app.cloudflare.access.enabled:false}")
+    private boolean behindCloudflare;
 
     /**
      * Domain the refresh cookie is shared across (e.g. "admin.baier-family.de" makes it
@@ -48,9 +55,22 @@ public class AuthController {
     @PostMapping("/login")
     @Transactional
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request,
+                                               HttpServletRequest httpRequest,
                                                HttpServletResponse response) {
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.email(), request.password()));
+        String ip = ClientIp.of(httpRequest, behindCloudflare);
+        long wait = loginThrottle.retryAfterSeconds(request.email(), ip);
+        if (wait > 0) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, String.valueOf(wait)).build();
+        }
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.email(), request.password()));
+        } catch (AuthenticationException e) {
+            loginThrottle.recordFailure(request.email(), ip);
+            throw e;
+        }
+        loginThrottle.recordSuccess(request.email());
 
         User user = (User) userService.loadUserByUsername(request.email());
         String jti = refreshTokenService.issue(user);

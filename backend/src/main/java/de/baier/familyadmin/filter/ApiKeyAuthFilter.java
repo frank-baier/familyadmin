@@ -17,6 +17,8 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 @Component
 @RequiredArgsConstructor
@@ -42,7 +44,7 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
         }
 
         String header = request.getHeader(HEADER);
-        if (StringUtils.hasText(header) && header.equals(apiKey)
+        if (StringUtils.hasText(header) && matches(header)
                 && SecurityContextHolder.getContext().getAuthentication() == null) {
             UserDetails user = userService.loadUserByUsername(apiUser);
             UsernamePasswordAuthenticationToken auth =
@@ -52,5 +54,10 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /** Constant-time comparison, so the response time gives away nothing about the key. */
+    private boolean matches(String header) {
+        return MessageDigest.isEqual(header.getBytes(StandardCharsets.UTF_8), apiKey.getBytes(StandardCharsets.UTF_8));
     }
 }

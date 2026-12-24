@@ -1,5 +1,15 @@
 # One backend for all hosts; each module app gets its own frontend container (app split).
 (app) {
+    # Browser hardening. SAMEORIGIN rather than DENY keeps same-origin embeds (PDF previews) possible.
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "microphone=(), geolocation=(), payment=(), usb=()"
+        -Server
+    }
     handle /api/* {
         reverse_proxy backend:8080
     }
