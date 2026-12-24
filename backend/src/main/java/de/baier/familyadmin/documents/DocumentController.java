@@ -78,8 +78,9 @@ public class DocumentController {
             @RequestParam(value = "subcategory", required = false) String subcategory,
             @RequestParam(value = "year", required = false) Integer year,
             @AuthenticationPrincipal User currentUser) throws IOException {
+        // macOS (sync.py) may send decomposed umlauts; the archive is NFC throughout
         var existing = documentRepository.findFirstByFilenameAndCategoryAndSubcategoryAndYear(
-                file.getOriginalFilename(), category, subcategory, year);
+                DocumentKey.nfc(file.getOriginalFilename()), DocumentKey.nfc(category), DocumentKey.nfc(subcategory), year);
         if (existing.isPresent()) {
             return ResponseEntity.ok(DocumentResponse.fromGlobal(existing.get()));
         }

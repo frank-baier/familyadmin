@@ -15,6 +15,8 @@ import {
   relocateDocument,
   cancelRelocation,
   documentFolder,
+  getIcloudMissing,
+  keepIcloudMissing,
   type Document,
   type Relocation,
   type DocumentTreeNode,
@@ -200,6 +202,41 @@ function MoveDialog({ doc, folders, onClose, onSaved }: {
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function IcloudMissingPanel({ docs, onOpen, onDelete, onKeep, busyId }: {
+  docs: Document[]; onOpen: (d: Document) => void; onDelete: (id: string) => void;
+  onKeep: (id: string) => void; busyId: string | null;
+}) {
+  if (docs.length === 0) return null;
+  return (
+    <div className="mb-6 glass rounded-2xl overflow-hidden border border-red-100">
+      <div className="px-4 py-3.5 border-b border-slate-100">
+        <p className="text-sm font-semibold text-slate-700">In iCloud gelöscht ({docs.length})</p>
+        <p className="text-xs text-slate-500 mt-0.5">
+          Diese Dateien gibt es in iCloud „Dokumente“ nicht mehr. Auch hier löschen, oder nur im Archiv behalten?
+        </p>
+      </div>
+      <div className="divide-y divide-slate-50">
+        {docs.map((doc) => (
+          <div key={doc.id} className="flex items-center gap-3 px-4 py-2.5">
+            <button type="button" onClick={() => onOpen(doc)} className="flex-1 min-w-0 text-left">
+              <p className="text-sm font-medium text-slate-800 truncate">{doc.filename}</p>
+              <p className="text-xs text-slate-400 truncate">{documentFolder(doc)}</p>
+            </button>
+            <button type="button" disabled={busyId === doc.id} onClick={() => onKeep(doc.id)}
+              className="text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-full px-3 py-1 disabled:opacity-40">
+              Behalten
+            </button>
+            <button type="button" disabled={busyId === doc.id} onClick={() => onDelete(doc.id)}
+              className="text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-full px-3 py-1 disabled:opacity-40">
+              Auch hier löschen
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -811,6 +848,7 @@ export default function DocumentsPage() {
   const [moveDoc, setMoveDoc] = useState<Document | null>(null);
   const [folders, setFolders] = useState<string[]>([]);
   const pendingCount = useRef(0);
+  const [icloudMissing, setIcloudMissing] = useState<Document[]>([]);
 
   // Unindexed documents
   const [unindexed, setUnindexed] = useState<Document[]>([]);
@@ -833,7 +871,17 @@ export default function DocumentsPage() {
     loadUnindexed();
     loadShares();
     loadRelocations();
+    getIcloudMissing().then(setIcloudMissing).catch((e) => console.warn('getIcloudMissing failed:', e));
   }, []);
+
+  async function handleKeepMissing(id: string) {
+    setDeleteId(id);
+    try {
+      await keepIcloudMissing(id);
+      setIcloudMissing((prev) => prev.filter((d) => d.id !== id));
+    } catch { setError('Speichern fehlgeschlagen.'); }
+    finally { setDeleteId(null); }
+  }
 
   // While the Mac still has moves to do, look again every 30 s; when one is done the
   // document sits in its new folder → reload the tree.
@@ -1012,6 +1060,7 @@ export default function DocumentsPage() {
         return next;
       });
       setUnindexed((prev) => prev.filter((d) => d.id !== id));
+      setIcloudMissing((prev) => prev.filter((d) => d.id !== id));
       await loadTree();
     } catch { setError('Löschen fehlgeschlagen.'); }
     finally { setDeleteId(null); }
@@ -1093,6 +1142,9 @@ export default function DocumentsPage() {
       <div className="mb-6">
         <UploadZone onUpload={handleUpload} uploading={uploading} />
       </div>
+
+      <IcloudMissingPanel docs={icloudMissing} onOpen={handleOpen} onDelete={handleDelete}
+        onKeep={handleKeepMissing} busyId={deleteId} />
 
       <UnindexedPanel
         docs={unindexed}

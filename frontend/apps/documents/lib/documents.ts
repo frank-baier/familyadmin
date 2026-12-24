@@ -142,6 +142,15 @@ export function documentFolder(doc: Document): string {
   return parts.filter((p) => p != null && p !== '').join('/');
 }
 
+/** Documents whose file was deleted in iCloud (reported by the Mac) – the user decides. */
+export function getIcloudMissing(): Promise<Document[]> {
+  return apiFetch<Document[]>('/api/documents/icloud-missing');
+}
+
+export function keepIcloudMissing(id: string): Promise<void> {
+  return apiFetch<void>(`/api/documents/${id}/icloud-missing/keep`, { method: 'POST' });
+}
+
 export function deleteDocument(id: string): Promise<void> {
   return apiFetch<void>(`/api/documents/${id}`, { method: 'DELETE' });
 }

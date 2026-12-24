@@ -64,6 +64,10 @@ public class Document {
     @Column(name = "vault_path", length = 1536)
     private String vaultPath;
 
+    /** Set when the file disappeared from iCloud (reported by the Mac); the user decides. */
+    @Column(name = "icloud_missing_at")
+    private Instant icloudMissingAt;
+
     @Column(name = "indexing_skipped", nullable = false)
     @Builder.Default
     private boolean indexingSkipped = false;

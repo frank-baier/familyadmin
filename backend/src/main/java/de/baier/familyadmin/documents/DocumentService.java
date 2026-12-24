@@ -28,7 +28,9 @@ public class DocumentService {
     public Document store(MultipartFile file, User uploadedBy, DocumentSource source,
                           String emailSubject, String category, String subcategory, Integer year) throws IOException {
         String filename = StringUtils.hasText(file.getOriginalFilename())
-                ? file.getOriginalFilename() : "document";
+                ? DocumentKey.nfc(file.getOriginalFilename()) : "document";
+        category = DocumentKey.nfc(category);
+        subcategory = DocumentKey.nfc(subcategory);
         String contentType = StringUtils.hasText(file.getContentType())
                 ? file.getContentType() : "application/octet-stream";
 

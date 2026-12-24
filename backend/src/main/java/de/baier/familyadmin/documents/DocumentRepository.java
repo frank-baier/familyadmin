@@ -31,6 +31,16 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
             """)
     List<DocumentTreeNode> findGroupedTreeForUser(@Param("userId") UUID userId);
 
+    /** Key fields of the owner's documents, for matching iCloud paths. */
+    @Query("""
+            SELECT new de.baier.familyadmin.documents.DocumentKey(d.id, d.filename, d.category, d.subcategory, d.year, d.vaultPath)
+            FROM Document d WHERE d.uploadedBy.id = :ownerId
+            """)
+    List<DocumentKey> findKeysByOwner(@Param("ownerId") UUID ownerId);
+
+    @Query("SELECT d FROM Document d WHERE d.uploadedBy.id = :ownerId AND d.icloudMissingAt IS NOT NULL ORDER BY d.icloudMissingAt DESC")
+    List<Document> findIcloudMissing(@Param("ownerId") UUID ownerId);
+
     Optional<Document> findFirstByFilenameAndCategoryAndSubcategoryAndYear(
             String filename, String category, String subcategory, Integer year);
 
