@@ -1,0 +1,103 @@
+'use client';
+
+/**
+ * Cook session: the recipes being cooked together right now.
+ * Stored in localStorage, so it survives reloads and screen locks but stays on this device.
+ */
+
+import { useSyncExternalStore } from 'react';
+import type { Recipe } from './recipes';
+
+export interface CookSessionEntry {
+  id: string;
+  title: string;
+}
+
+const STORAGE_KEY = 'recipes:cook-session';
+const EMPTY: CookSessionEntry[] = [];
+
+const listeners = new Set<() => void>();
+let entries: CookSessionEntry[] | null = null;
+
+function read(): CookSessionEntry[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    return Array.isArray(parsed) ? (parsed as CookSessionEntry[]) : EMPTY;
+  } catch {
+    return EMPTY;
+  }
+}
+
+function getSnapshot(): CookSessionEntry[] {
+  return (entries ??= read());
+}
+
+function write(next: CookSessionEntry[]) {
+  entries = next;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // storage unavailable (private mode) — session lives until the page is reloaded
+  }
+  listeners.forEach((notify) => notify());
+}
+
+function onStorage(e: StorageEvent) {
+  if (e.key !== STORAGE_KEY && e.key !== null) return;
+  entries = read();
+  listeners.forEach((notify) => notify());
+}
+
+function subscribe(notify: () => void) {
+  if (listeners.size === 0) window.addEventListener('storage', onStorage);
+  listeners.add(notify);
+  return () => {
+    listeners.delete(notify);
+    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
+  };
+}
+
+export function useCookSession(): CookSessionEntry[] {
+  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY);
+}
+
+/** Appends recipes in the given order; recipes already in the session keep their place. */
+export function addToCookSession(added: CookSessionEntry[]) {
+  const current = getSnapshot();
+  const known = new Set(current.map((e) => e.id));
+  write([...current, ...added.filter((e) => !known.has(e.id))]);
+}
+
+export function removeFromCookSession(ids: string[]) {
+  const current = getSnapshot();
+  const next = current.filter((e) => !ids.includes(e.id));
+  if (next.length === current.length) return;
+  ids.forEach((id) => scrollPositions.delete(id));
+  write(next);
+}
+
+export function endCookSession() {
+  scrollPositions.clear();
+  write([]);
+}
+
+// ─── Instant switching (in memory only) ─────────────────────────────────────
+
+/** Recipes loaded so far, so that switching shows the recipe without a loading state. */
+export const recipeCache = new Map<string, Recipe>();
+
+const scrollPositions = new Map<string, number>();
+let pendingJump: string | null = null;
+
+/** Call when leaving `fromId` (if on a recipe) for `toId` via the session bar. */
+export function startJump(toId: string, fromId?: string) {
+  if (fromId) scrollPositions.set(fromId, window.scrollY);
+  pendingJump = toId;
+}
+
+/** Scrolls to where the user left off, if this recipe was opened via the session bar. */
+export function finishJump(id: string) {
+  if (pendingJump !== id) return;
+  pendingJump = null;
+  window.scrollTo(0, scrollPositions.get(id) ?? 0);
+}

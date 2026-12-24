@@ -2,8 +2,11 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { RecipeCard } from '@/components/recipes/RecipeCard';
+import { CookSessionBar } from '@/components/recipes/CookSessionBar';
 import { EditableStarRating } from '@/components/recipes/EditableStarRating';
+import { addToCookSession, removeFromCookSession } from '@/lib/cook-session';
 import { getRecipes, searchRecipes, importPaprikaFile, importFromUrl, updateRecipeRating, deleteRecipe } from '@/lib/recipes';
 import type { Recipe, PaprikaImportResult, UrlImportResult } from '@/lib/recipes';
 import { useUser } from '@familyadmin/shared/user-context';
@@ -140,6 +143,7 @@ function writeSavedView(view: SavedView) {
 
 export default function RecipesPage() {
   const { sessionReady } = useUser();
+  const router = useRouter();
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -169,6 +173,8 @@ export default function RecipesPage() {
   // Multiselect state
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // Titles of selected recipes — a new search drops them from `recipes` while they stay selected
+  const selectedTitlesRef = useRef(new Map<string, string>());
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
@@ -346,12 +352,21 @@ export default function RecipesPage() {
   }
 
   function toggleSelectRecipe(id: string) {
+    const title = recipes.find(r => r.id === id)?.title;
+    if (title) selectedTitlesRef.current.set(id, title);
     setSelectedIds(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  }
+
+  function handleStartCooking() {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    addToCookSession(ids.map(id => ({ id, title: selectedTitlesRef.current.get(id) ?? 'Rezept' })));
+    router.push(`/recipes/${ids[0]}`);
   }
 
   async function handleBulkDelete() {
@@ -362,6 +377,7 @@ export default function RecipesPage() {
     const results = await Promise.allSettled(ids.map(id => deleteRecipe(id)));
     const failedIds = ids.filter((_, i) => results[i].status === 'rejected');
     setRecipes(prev => prev.filter(r => !ids.includes(r.id) || failedIds.includes(r.id)));
+    removeFromCookSession(ids.filter(id => !failedIds.includes(id)));
     setBulkDeleting(false);
     setShowBulkDeleteConfirm(false);
     if (failedIds.length > 0) {
@@ -814,6 +830,8 @@ export default function RecipesPage() {
         aria-hidden="true"
       />
 
+      {!selectMode && <CookSessionBar />}
+
       {/* Bulk selection action bar */}
       {selectMode && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-2rem)] max-w-md">
@@ -846,6 +864,17 @@ export default function RecipesPage() {
                 </button>
               </div>
             ) : (
+              <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={handleStartCooking}
+                disabled={selectedIds.size === 0}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-stone-900 hover:bg-stone-700
+                           disabled:opacity-40 disabled:cursor-not-allowed
+                           focus:outline-none focus:ring-2 focus:ring-stone-500
+                           transition-all duration-150"
+              >
+                Kochen
+              </button>
               <button
                 onClick={() => setShowBulkDeleteConfirm(true)}
                 disabled={selectedIds.size === 0}
@@ -861,6 +890,7 @@ export default function RecipesPage() {
                 </svg>
                 Löschen
               </button>
+              </div>
             )}
           </div>
           {bulkDeleteError && (

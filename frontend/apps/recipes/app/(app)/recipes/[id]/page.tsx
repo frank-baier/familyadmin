@@ -6,14 +6,18 @@
  * Edit and Delete buttons shown (creator or admin only — currently always shown, auth check can be added).
  */
 
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect, useLayoutEffect, use } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { getRecipe, deleteRecipe, updateRecipeRating, enableRecipeSharing, disableRecipeSharing } from '@/lib/recipes';
 import type { Recipe } from '@/lib/recipes';
 import { EditableStarRating } from '@/components/recipes/EditableStarRating';
+import { CookSessionBar } from '@/components/recipes/CookSessionBar';
 import { groupIngredients } from '@/lib/ingredient-groups';
+import {
+  addToCookSession, finishJump, recipeCache, removeFromCookSession, useCookSession,
+} from '@/lib/cook-session';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -64,10 +68,20 @@ interface PageProps {
 
 export default function RecipeDetailPage({ params }: PageProps) {
   const { id } = use(params);
-  const router = useRouter();
+  return (
+    <>
+      <RecipeDetail key={id} id={id} />
+      <CookSessionBar currentId={id} />
+    </>
+  );
+}
 
-  const [recipe, setRecipe] = useState<Recipe | null>(null);
-  const [loading, setLoading] = useState(true);
+function RecipeDetail({ id }: { id: string }) {
+  const router = useRouter();
+  const inCookSession = useCookSession().some((e) => e.id === id);
+
+  const [recipe, setRecipe] = useState<Recipe | null>(() => recipeCache.get(id) ?? null);
+  const [loading, setLoading] = useState(!recipe);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -76,10 +90,21 @@ export default function RecipeDetailPage({ params }: PageProps) {
 
   useEffect(() => {
     getRecipe(id)
-      .then(setRecipe)
-      .catch(() => setError('Rezept nicht gefunden oder kein Zugriff.'))
+      .then((r) => {
+        recipeCache.set(id, r);
+        setRecipe(r);
+      })
+      .catch(() => {
+        // Keep showing the cached recipe if only the refresh failed (e.g. Wi-Fi gap while cooking)
+        if (!recipeCache.has(id)) setError('Rezept nicht gefunden oder kein Zugriff.');
+      })
       .finally(() => setLoading(false));
   }, [id]);
+
+  // Opened via the cook session bar: continue where the user left off in this recipe
+  useLayoutEffect(() => {
+    if (!loading) finishJump(id);
+  }, [id, loading]);
 
   async function handleRatingChange(newRating: number | null) {
     if (!recipe) return;
@@ -136,6 +161,8 @@ export default function RecipeDetailPage({ params }: PageProps) {
     setDeleting(true);
     try {
       await deleteRecipe(recipe.id);
+      recipeCache.delete(recipe.id);
+      removeFromCookSession([recipe.id]);
       router.push('/recipes');
     } catch {
       console.error('Failed to delete recipe');
@@ -212,12 +239,27 @@ export default function RecipeDetailPage({ params }: PageProps) {
       <div className="glass rounded-3xl overflow-hidden">
         {/* Header */}
         <div className="px-6 pt-6 pb-4">
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
             <h1 className="text-xl font-bold text-slate-900 leading-snug tracking-tight">
               {recipe.title}
             </h1>
 
-            <div className="shrink-0 flex items-center gap-2">
+            <div className="shrink-0 flex flex-wrap items-center gap-2">
+            {/* Cook session toggle */}
+            <button
+              onClick={() => inCookSession
+                ? removeFromCookSession([recipe.id])
+                : addToCookSession([{ id: recipe.id, title: recipe.title }])}
+              aria-pressed={inCookSession}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border
+                         focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all duration-150
+                         ${inCookSession
+                           ? 'text-white bg-stone-900 border-stone-900'
+                           : 'text-slate-500 border-slate-200 hover:border-slate-300 hover:text-slate-700'}`}
+            >
+              {inCookSession ? '✓ In Kochsession' : '+ Kochsession'}
+            </button>
+
             {/* Share button */}
             <button
               onClick={handleShare}
