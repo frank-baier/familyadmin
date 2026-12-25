@@ -19,12 +19,15 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -56,6 +59,11 @@ public class RecipeUrlImportService {
     @Transactional
     public PaprikaImportService.ImportResult importFromUrl(String url, User currentUser) {
         try {
+            Optional<RecipeRepository.SourceRef> existing = findExisting(url);
+            if (existing.isPresent()) {
+                return new PaprikaImportService.ImportResult(
+                        existing.get().id(), existing.get().title(), "duplicate", null);
+            }
             ParsedPage page = extractRecipeJsonLd(url);
             Recipe recipe = buildRecipe(page, url, currentUser);
             return new PaprikaImportService.ImportResult(recipe.getId(), recipe.getTitle(), "success", null);
@@ -63,6 +71,30 @@ public class RecipeUrlImportService {
             log.warn("Failed to import recipe from URL {}: {}", url, e.getMessage());
             return new PaprikaImportService.ImportResult(null, url, "error", e.getMessage());
         }
+    }
+
+    // ─── Duplicates ──────────────────────────────────────────────────────────
+
+    private static final Pattern TRACKING_PARAM = Pattern.compile("(utm_|mc_)\\w+=.*|(fbclid|gclid|igshid|ref)=.*");
+
+    private Optional<RecipeRepository.SourceRef> findExisting(String url) {
+        String wanted = normalizeUrl(url);
+        return recipeRepository.findAllSourceRefs().stream()
+                .filter(r -> normalizeUrl(r.sourceUrl()).equals(wanted))
+                .findFirst();
+    }
+
+    /** Same page, same string: ignores scheme, "www.", fragment, trailing slash and tracking parameters. */
+    static String normalizeUrl(String url) {
+        String s = url.strip().replaceFirst("(?i)^https?://", "").replaceFirst("(?i)^www\\.", "").replaceFirst("#.*$", "");
+        String[] parts = s.split("\\?", 2);
+        String path = parts[0].replaceFirst("/+$", "");
+        int slash = path.indexOf('/');
+        path = slash < 0 ? path.toLowerCase() : path.substring(0, slash).toLowerCase() + path.substring(slash);
+        String query = parts.length < 2 ? "" : Arrays.stream(parts[1].split("&"))
+                .filter(p -> !p.isBlank() && !TRACKING_PARAM.matcher(p).matches())
+                .sorted().collect(Collectors.joining("&"));
+        return query.isEmpty() ? path : path + "?" + query;
     }
 
     // ─── JSON-LD extraction ──────────────────────────────────────────────────

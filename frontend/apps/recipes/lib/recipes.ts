@@ -192,7 +192,7 @@ export async function importPaprikaFile(file: File): Promise<PaprikaImportResult
 export interface UrlImportResult {
   id: string | null;
   title: string;
-  status: 'success' | 'error';
+  status: 'success' | 'duplicate' | 'error';  // duplicate: id/title of the existing recipe
   error: string | null;
 }
 

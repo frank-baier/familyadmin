@@ -331,11 +331,11 @@ export default function RecipesPage() {
     try {
       const result = await importFromUrl(trimmed);
       setUrlImportResult(result);
-      if (result.status === 'success') {
+      if (result.status !== 'error') {
         setUrlInputValue('');
         setShowUrlInput(false);
-        loadPage(0, true);
       }
+      if (result.status === 'success') loadPage(0, true);
     } catch {
       setUrlImportError('Import fehlgeschlagen. Bitte URL prüfen und erneut versuchen.');
     } finally {
@@ -454,13 +454,14 @@ export default function RecipesPage() {
   return (
     <div className="max-w-5xl mx-auto">
       {/* Page header */}
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-start justify-between mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Rezepte</h1>
           <p className="text-slate-500 text-sm mt-1">Familienrezeptsammlung</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* Phones: 2×2 grid with narrower padding; tablets and up: one row */}
+        <div className="grid grid-cols-2 gap-2 max-sm:[&>*]:!px-2 max-sm:[&>*]:!text-[0.8125rem] sm:flex sm:flex-wrap sm:items-center">
           <button
             onClick={toggleSelectMode}
             className={selectMode ? 'btn-primary shrink-0' : 'btn-secondary shrink-0'}
@@ -557,6 +558,8 @@ export default function RecipesPage() {
         <div className={`rounded-xl border px-4 py-3 mb-4 text-sm ${
           urlImportError || urlImportResult?.status === 'error'
             ? 'bg-red-50 border-red-200 text-red-700'
+            : urlImportResult?.status === 'duplicate'
+            ? 'bg-amber-50 border-amber-200 text-amber-900'
             : 'bg-green-50 border-green-200 text-green-800'
         }`}>
           <div className="flex items-center justify-between">
@@ -565,8 +568,15 @@ export default function RecipesPage() {
                 ? urlImportError
                 : urlImportResult?.status === 'success'
                 ? `"${urlImportResult.title}" wurde importiert`
+                : urlImportResult?.status === 'duplicate'
+                ? `Schon vorhanden: "${urlImportResult.title}" – nicht noch einmal importiert`
                 : `Import fehlgeschlagen: ${urlImportResult?.error ?? 'Unbekannter Fehler'}`
               }
+              {urlImportResult?.id && (
+                <Link href={`/recipes/${urlImportResult.id}`} className="ml-2 underline hover:no-underline whitespace-nowrap">
+                  Öffnen
+                </Link>
+              )}
             </span>
             <button
               onClick={() => { setUrlImportResult(null); setUrlImportError(null); }}
