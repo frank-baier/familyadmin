@@ -14,6 +14,8 @@ export interface User {
   whatsappPhone?: string;
   /** Module apps this user may open (admins: all). */
   modules?: string[];
+  /** A Google account is linked for "Mit Google anmelden". */
+  googleLinked?: boolean;
 }
 
 interface LoginResponse {
@@ -34,6 +36,33 @@ export async function login(email: string, password: string): Promise<User> {
 
   setAccessToken(data.accessToken);
   return data.user;
+}
+
+/** Whether Google sign-in is configured on the server, and its OAuth client ID. */
+export async function getGoogleConfig(): Promise<{ enabled: boolean; clientId: string | null }> {
+  return apiFetch('/api/auth/google/config');
+}
+
+/** Sign in with the ID token Google Identity Services returned. */
+export async function loginWithGoogle(credential: string): Promise<User> {
+  const data = await apiFetch<LoginResponse>('/api/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({ credential }),
+  });
+  setAccessToken(data.accessToken);
+  return data.user;
+}
+
+/** Link the signed-in user to a Google account (when the Google address differs from the app's). */
+export async function linkGoogle(credential: string): Promise<User> {
+  return apiFetch<User>('/api/auth/google/link', {
+    method: 'POST',
+    body: JSON.stringify({ credential }),
+  });
+}
+
+export async function unlinkGoogle(): Promise<User> {
+  return apiFetch<User>('/api/auth/google/link', { method: 'DELETE' });
 }
 
 /**

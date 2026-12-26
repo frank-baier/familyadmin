@@ -6,6 +6,7 @@
     "./globals.css": "./src/globals.css",
     "./AppShell": "./src/AppShell.tsx",
     "./LoginPage": "./src/LoginPage.tsx",
+    "./GoogleButton": "./src/GoogleButton.tsx",
     "./SessionRestorer": "./src/SessionRestorer.tsx",
     "./api": "./src/api.ts",
     "./app/AppleIcon": "./src/app/AppleIcon.tsx",

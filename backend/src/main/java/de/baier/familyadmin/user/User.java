@@ -55,6 +55,10 @@ public class User implements UserDetails {
     @Builder.Default
     private List<String> modules = new ArrayList<>(AppModule.ALL);
 
+    /** Google account ID ("sub") linked for Google sign-in; null = not linked. */
+    @Column(name = "google_sub")
+    private String googleSub;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

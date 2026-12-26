@@ -5,8 +5,9 @@ import { ModuleLink } from '@familyadmin/shared/nav/ModuleLink';
 import { useRouter } from 'next/navigation';
 import { apiFetch } from '@familyadmin/shared/api';
 import { useUser } from '@familyadmin/shared/user-context';
-import { logout } from '@familyadmin/shared/auth';
+import { linkGoogle, logout, unlinkGoogle } from '@familyadmin/shared/auth';
 import type { User } from '@familyadmin/shared/auth';
+import { GoogleButton } from '@familyadmin/shared/GoogleButton';
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -17,6 +18,8 @@ export default function ProfilePage() {
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleMessage, setGoogleMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (user) {
@@ -39,6 +42,30 @@ export default function ProfilePage() {
       setError(err instanceof Error ? err.message : 'Profil konnte nicht gespeichert werden.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleGoogleLink(credential: string) {
+    setGoogleBusy(true); setGoogleMessage(null);
+    try {
+      setUser(await linkGoogle(credential));
+      setGoogleMessage({ ok: true, text: 'Google-Konto verknüpft. Du kannst dich jetzt mit Google anmelden.' });
+    } catch (err: unknown) {
+      setGoogleMessage({ ok: false, text: err instanceof Error ? err.message : 'Verknüpfen fehlgeschlagen.' });
+    } finally {
+      setGoogleBusy(false);
+    }
+  }
+
+  async function handleGoogleUnlink() {
+    setGoogleBusy(true); setGoogleMessage(null);
+    try {
+      setUser(await unlinkGoogle());
+      setGoogleMessage({ ok: true, text: 'Verknüpfung aufgehoben.' });
+    } catch (err: unknown) {
+      setGoogleMessage({ ok: false, text: err instanceof Error ? err.message : 'Aufheben fehlgeschlagen.' });
+    } finally {
+      setGoogleBusy(false);
     }
   }
 
@@ -126,6 +153,39 @@ export default function ProfilePage() {
             </button>
           </div>
         </form>
+      </div>
+
+      {/* Google sign-in */}
+      <div className="glass rounded-3xl px-6 py-6">
+        <h2 className="section-label mb-2">Anmeldung mit Google</h2>
+        {googleMessage && (
+          <p className={`mb-3 px-4 py-3 rounded-2xl text-sm border ${googleMessage.ok
+            ? 'bg-emerald-50/80 text-emerald-700 border-emerald-200/60'
+            : 'bg-red-50/80 text-red-700 border-red-200/60'}`}>
+            {googleMessage.text}
+          </p>
+        )}
+        {user?.googleLinked ? (
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-slate-600">Ein Google-Konto ist verknüpft.</p>
+            <button onClick={handleGoogleUnlink} disabled={googleBusy}
+              className="text-sm text-red-500 hover:text-red-700 disabled:opacity-50 cursor-pointer">
+              Verknüpfung aufheben
+            </button>
+          </div>
+        ) : (
+          <div className={googleBusy ? 'opacity-50 pointer-events-none' : undefined}>
+            <p className="text-sm text-slate-500 mb-4">
+              Verknüpfe dein Google-Konto, dann meldest du dich mit Google an, geschützt durch die
+              Zwei-Faktor-Anmeldung von Google. Die Google-Adresse darf von deiner App-Adresse abweichen.
+            </p>
+            <GoogleButton
+              text="continue_with"
+              onCredential={handleGoogleLink}
+              fallback={<p className="text-sm text-slate-400">Google-Anmeldung ist auf dem Server noch nicht eingerichtet.</p>}
+            />
+          </div>
+        )}
       </div>
 
       {/* Quick links */}

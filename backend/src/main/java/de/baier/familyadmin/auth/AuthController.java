@@ -24,7 +24,10 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -38,9 +41,7 @@ public class AuthController {
     private final UserService userService;
     private final RefreshTokenService refreshTokenService;
     private final LoginThrottle loginThrottle;
-
-    @Value("${app.cloudflare.access.enabled:false}")
-    private boolean behindCloudflare;
+    private final GoogleLoginService googleLoginService;
 
     /**
      * Domain the refresh cookie is shared across (e.g. "admin.baier-family.de" makes it
@@ -57,7 +58,7 @@ public class AuthController {
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request,
                                                HttpServletRequest httpRequest,
                                                HttpServletResponse response) {
-        String ip = ClientIp.of(httpRequest, behindCloudflare);
+        String ip = ClientIp.of(httpRequest);
         long wait = loginThrottle.retryAfterSeconds(request.email(), ip);
         if (wait > 0) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
@@ -77,6 +78,55 @@ public class AuthController {
 
         setRefreshCookie(response, jti);
         return ResponseEntity.ok(new LoginResponse(jwtService.generateAccessToken(user), UserResponse.from(user)));
+    }
+
+    /** Whether the Google button is shown, and with which OAuth client ID. */
+    @GetMapping("/google/config")
+    public Map<String, Object> googleConfig() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("enabled", googleLoginService.isEnabled());
+        body.put("clientId", googleLoginService.clientId());
+        return body;
+    }
+
+    @PostMapping("/google")
+    @Transactional
+    public ResponseEntity<LoginResponse> googleLogin(@Valid @RequestBody GoogleCredentialRequest request,
+                                                     HttpServletRequest httpRequest,
+                                                     HttpServletResponse response) {
+        String ip = ClientIp.of(httpRequest);
+        long wait = loginThrottle.retryAfterSeconds(null, ip);
+        if (wait > 0) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, String.valueOf(wait)).build();
+        }
+        Optional<User> user = googleLoginService.login(request.credential());
+        if (user.isEmpty()) {
+            loginThrottle.recordFailure(null, ip);
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        String jti = refreshTokenService.issue(user.get());
+        setRefreshCookie(response, jti);
+        return ResponseEntity.ok(new LoginResponse(jwtService.generateAccessToken(user.get()), UserResponse.from(user.get())));
+    }
+
+    /** Link the signed-in user's account to a Google account (needed when the e-mails differ). */
+    @PostMapping("/google/link")
+    public ResponseEntity<?> linkGoogle(@AuthenticationPrincipal User user,
+                                        @Valid @RequestBody GoogleCredentialRequest request) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return switch (googleLoginService.link(user, request.credential())) {
+            case LINKED -> ResponseEntity.ok(UserResponse.from(userService.findById(user.getId())));
+            case INVALID_TOKEN -> ResponseEntity.badRequest().body(Map.of("error", "Google-Anmeldung ungültig."));
+            case TAKEN -> ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", "Dieses Google-Konto ist schon mit einem anderen Benutzer verknüpft."));
+        };
+    }
+
+    @DeleteMapping("/google/link")
+    public ResponseEntity<UserResponse> unlinkGoogle(@AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return ResponseEntity.ok(UserResponse.from(googleLoginService.unlink(user)));
     }
 
     @PostMapping("/refresh")

@@ -2,9 +2,10 @@
 
 import { useActionState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-import { login } from './auth';
+import { useEffect, useState } from 'react';
+import { login, loginWithGoogle } from './auth';
 import { ApiError } from './api';
+import { GoogleButton } from './GoogleButton';
 import { resolveAfterLogin } from './login-redirect';
 
 interface LoginState { error?: string; success?: boolean; }
@@ -28,14 +29,34 @@ async function loginAction(_prev: LoginState, formData: FormData): Promise<Login
 export function LoginPage() {
   const router = useRouter();
   const [state, action, pending] = useActionState(loginAction, initialState);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  const [googleSuccess, setGoogleSuccess] = useState(false);
+  const [googlePending, setGooglePending] = useState(false);
+  const success = state.success || googleSuccess;
+  const error = googleError ?? state.error;
 
   useEffect(() => {
-    if (!state.success) return;
+    if (!success) return;
     const next = new URLSearchParams(window.location.search).get('next');
     const target = resolveAfterLogin(next, window.location.hostname);
     if (target.startsWith('/')) router.push(target);
     else window.location.href = target; // another module app (subdomain)
-  }, [state.success, router]);
+  }, [success, router]);
+
+  async function handleGoogle(credential: string) {
+    setGoogleError(null);
+    setGooglePending(true);
+    try {
+      await loginWithGoogle(credential);
+      setGoogleSuccess(true);
+    } catch (e) {
+      setGoogleError(e instanceof ApiError && e.status === 429
+        ? 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.'
+        : 'Dieses Google-Konto ist keinem Familienmitglied zugeordnet. Melde dich mit Passwort an und verknüpfe Google im Profil.');
+    } finally {
+      setGooglePending(false);
+    }
+  }
 
   return (
     <div className="w-full max-w-sm">
@@ -68,7 +89,7 @@ export function LoginPage() {
         </div>
 
         {/* Error */}
-        {state.error && (
+        {error && (
           <div
             role="alert"
             aria-live="polite"
@@ -77,9 +98,23 @@ export function LoginPage() {
             <svg className="w-4 h-4 mt-0.5 shrink-0" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
               <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z" clipRule="evenodd" />
             </svg>
-            <span>{state.error}</span>
+            <span>{error}</span>
           </div>
         )}
+
+        {/* Google */}
+        <div className={googlePending ? 'opacity-50 pointer-events-none' : undefined}>
+          <GoogleButton
+            onCredential={handleGoogle}
+            after={
+              <div className="flex items-center gap-3 my-5 text-xs text-slate-400" aria-hidden="true">
+                <div className="hairline flex-1" />
+                oder mit Passwort
+                <div className="hairline flex-1" />
+              </div>
+            }
+          />
+        </div>
 
         {/* Form */}
         <form action={action} className="space-y-4">
