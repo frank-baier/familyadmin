@@ -41,6 +41,21 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
     @Query("SELECT d FROM Document d WHERE d.uploadedBy.id = :ownerId AND d.icloudMissingAt IS NOT NULL ORDER BY d.icloudMissingAt DESC")
     List<Document> findIcloudMissing(@Param("ownerId") UUID ownerId);
 
+    @Query("SELECT d FROM Document d WHERE d.uploadedBy.id = :ownerId AND d.icloudExport = 'PENDING' ORDER BY d.createdAt")
+    List<Document> findPendingIcloudExports(@Param("ownerId") UUID ownerId);
+
+    Optional<Document> findFirstByUploadedBy_IdAndVaultPath(UUID ownerId, String vaultPath);
+
+    /** iCloud folder of another document of the same trip(s), if one is known. */
+    @Query(value = """
+            SELECT d2.vault_path FROM trip_documents t1
+            JOIN trip_documents t2 ON t2.trip_id = t1.trip_id AND t2.document_id <> t1.document_id
+            JOIN documents d2 ON d2.id = t2.document_id
+            WHERE t1.document_id = :documentId AND d2.vault_path IS NOT NULL AND left(d2.vault_path, 6) <> '_Wohin'
+            ORDER BY d2.created_at DESC LIMIT 1
+            """, nativeQuery = true)
+    Optional<String> findTripSiblingVaultPath(@Param("documentId") UUID documentId);
+
     Optional<Document> findFirstByFilenameAndCategoryAndSubcategoryAndYear(
             String filename, String category, String subcategory, Integer year);
 

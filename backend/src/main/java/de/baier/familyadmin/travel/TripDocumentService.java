@@ -1,6 +1,7 @@
 package de.baier.familyadmin.travel;
 
 import de.baier.familyadmin.documents.Document;
+import de.baier.familyadmin.documents.DocumentExportService;
 import de.baier.familyadmin.documents.DocumentService;
 import de.baier.familyadmin.documents.DocumentSource;
 import de.baier.familyadmin.exception.ResourceNotFoundException;
@@ -23,6 +24,7 @@ public class TripDocumentService {
     private final TripDocumentRepository tripDocumentRepository;
     private final TripRepository tripRepository;
     private final DocumentService documentService;
+    private final DocumentExportService exportService;
 
     @Transactional(readOnly = true)
     public List<TripDocument> getDocuments(UUID tripId) {
@@ -38,14 +40,18 @@ public class TripDocumentService {
     public TripDocument upload(UUID tripId, MultipartFile file, User uploadedBy) throws IOException {
         Trip trip = getTrip(tripId);
         Document doc = documentService.store(file, uploadedBy, DocumentSource.UPLOAD, null, null, null, null);
-        return tripDocumentRepository.save(TripDocument.builder().trip(trip).document(doc).build());
+        TripDocument td = tripDocumentRepository.save(TripDocument.builder().trip(trip).document(doc).build());
+        exportService.requestExport(doc.getId());
+        return td;
     }
 
     public TripDocument ingestFromEmail(UUID tripId, byte[] bytes, String filename,
                                         String contentType, String emailSubject, User uploadedBy) {
         Trip trip = getTrip(tripId);
         Document doc = documentService.storeBytes(bytes, filename, contentType, uploadedBy, emailSubject);
-        return tripDocumentRepository.save(TripDocument.builder().trip(trip).document(doc).build());
+        TripDocument td = tripDocumentRepository.save(TripDocument.builder().trip(trip).document(doc).build());
+        exportService.requestExport(doc.getId());
+        return td;
     }
 
     public void delete(UUID tripId, UUID documentId) {

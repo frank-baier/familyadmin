@@ -25,6 +25,7 @@ public class DocumentController {
 
     private final DocumentRepository documentRepository;
     private final DocumentService documentService;
+    private final DocumentExportService exportService;
     private final DocumentSearchService documentSearchService;
 
     @GetMapping
@@ -77,6 +78,7 @@ public class DocumentController {
             @RequestParam(value = "category", required = false) String category,
             @RequestParam(value = "subcategory", required = false) String subcategory,
             @RequestParam(value = "year", required = false) Integer year,
+            @RequestHeader(value = "X-API-Key", required = false) String apiKey,
             @AuthenticationPrincipal User currentUser) throws IOException {
         // macOS (sync.py) may send decomposed umlauts; the archive is NFC throughout
         var existing = documentRepository.findFirstByFilenameAndCategoryAndSubcategoryAndYear(
@@ -85,6 +87,7 @@ public class DocumentController {
             return ResponseEntity.ok(DocumentResponse.fromGlobal(existing.get()));
         }
         Document doc = documentService.store(file, currentUser, DocumentSource.UPLOAD, null, category, subcategory, year);
+        if (apiKey == null) exportService.requestExport(doc.getId());   // uploaded in the app → also to iCloud
         return ResponseEntity.status(HttpStatus.CREATED).body(DocumentResponse.fromGlobal(doc));
     }
 

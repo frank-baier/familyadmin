@@ -65,8 +65,17 @@ public class ScanArchiveService {
     public UUID archive(ScanInboxItem item, byte[] data, String finalPath) {
         VaultPath vp = parse(finalPath);
         String summary = summaryText(item);
-        var existing = documentRepository.findFirstByFilenameAndCategoryAndSubcategoryAndYear(
-                vp.filename(), vp.category(), vp.subcategory(), vp.year());
+        var existing = documentRepository.findFirstByUploadedBy_IdAndVaultPath(item.getOwner().getId(),
+                        DocumentExportService.INBOX + "/" + DocumentKey.nfc(item.getSourceName()))
+                .map(d -> {   // app upload parked in _Wohin? → this filing gives it its place
+                    d.setFilename(vp.filename());
+                    d.setCategory(vp.category());
+                    d.setSubcategory(vp.subcategory());
+                    d.setYear(vp.year());
+                    return d;
+                })
+                .or(() -> documentRepository.findFirstByFilenameAndCategoryAndSubcategoryAndYear(
+                        vp.filename(), vp.category(), vp.subcategory(), vp.year()));
         if (existing.isPresent()) {
             Document doc = existing.get();
             doc.setVaultPath(finalPath);

@@ -68,6 +68,13 @@ public class Document {
     @Column(name = "icloud_missing_at")
     private Instant icloudMissingAt;
 
+    /** App upload still to be written to iCloud by the Mac: PENDING, DONE or FAILED; null = came from iCloud. */
+    @Column(name = "icloud_export", length = 20)
+    private String icloudExport;
+
+    @Column(name = "icloud_export_error", columnDefinition = "TEXT")
+    private String icloudExportError;
+
     @Column(name = "indexing_skipped", nullable = false)
     @Builder.Default
     private boolean indexingSkipped = false;
