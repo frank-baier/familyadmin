@@ -5,10 +5,29 @@
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
         X-Content-Type-Options "nosniff"
         X-Frame-Options "SAMEORIGIN"
-        Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+        # Where pages may load things from: this server, plus Google's sign-in button.
+        # 'unsafe-inline' is needed for Next.js' inline bootstrap scripts and style attributes.
+        # img-src https: for map tiles (OpenStreetMap), Leaflet markers (unpkg) and external
+        # recipe/trip photos; connect-src nominatim for the trip map's place search;
+        # blob: for documents opened or previewed in the browser.
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://accounts.google.com/gsi/ https://nominatim.openstreetmap.org; frame-src 'self' blob: https://accounts.google.com/gsi/; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests"
+        # Google's sign-in popup must be able to report back to this page.
+        Cross-Origin-Opener-Policy "same-origin-allow-popups"
         Referrer-Policy "strict-origin-when-cross-origin"
-        Permissions-Policy "microphone=(), geolocation=(), payment=(), usb=()"
+        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
         -Server
+    }
+
+    # Access log (who requested what, status, time). Authorization and Cookie headers are
+    # redacted by Caddy. Kept in the caddy_data volume, rotated: 10 MB per file, 30 days.
+    # Read: docker compose -f docker-compose.prod.yml exec caddy tail -f /data/access.log
+    log {
+        output file /data/access.log {
+            roll_size 10MiB
+            roll_keep 20
+            roll_keep_for 720h
+        }
+        format json
     }
     handle /api/* {
         reverse_proxy backend:8080
