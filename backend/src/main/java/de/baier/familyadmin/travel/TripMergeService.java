@@ -263,6 +263,7 @@ public class TripMergeService {
     private TripFacts facts(Trip trip) {
         UUID id = trip.getId();
         List<LocalDate[]> legDates = new ArrayList<>();
+        List<LocalDate> implausibleDepartures = new ArrayList<>();
         List<String> legs = jdbcTemplate.query("""
                 SELECT coalesce(flight_number, ''), from_location, to_location, departure_at, arrival_at
                 FROM transport_legs WHERE trip_id = ? ORDER BY departure_at""",
@@ -275,6 +276,7 @@ public class TripMergeService {
                     boolean plausible = depTs != null && (arrTs == null
                             || arrTs.getTime() - depTs.getTime() <= 30L * 3600 * 1000);
                     if (plausible) legDates.add(new LocalDate[]{dep, arr});
+                    else if (dep != null) implausibleDepartures.add(dep);
                     return (rs.getString(1) + " " + rs.getString(2) + " → " + rs.getString(3) + " am " + dep).strip();
                 }, id);
         List<String> filenames = jdbcTemplate.queryForList("""
@@ -285,6 +287,11 @@ public class TripMergeService {
         boolean yearSpan = ChronoUnit.DAYS.between(trip.getStartDate(), trip.getEndDate()) > 60
                 && trip.getEndDate().getMonthValue() == 12 && trip.getEndDate().getDayOfMonth() == 31;
         boolean startIsJan1 = trip.getStartDate().getDayOfYear() == 1;
+
+        // Only broken legs (e.g. arrival 8 days after departure)? Their departure is the best date we have.
+        if (legDates.isEmpty()) {
+            implausibleDepartures.forEach(d -> legDates.add(new LocalDate[]{d, d}));
+        }
 
         LocalDate start;
         LocalDate end;
