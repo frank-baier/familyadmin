@@ -11,8 +11,9 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { TripCard } from '@/components/travel/TripCard';
-import { getTrips } from '@/lib/travel';
-import type { Trip } from '@/lib/travel';
+import { MergeSuggestionBanner } from '@/components/travel/MergeSuggestionBanner';
+import { getMergeSuggestions, getTrips } from '@/lib/travel';
+import type { MergeSuggestion, Trip } from '@/lib/travel';
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
 
@@ -41,6 +42,7 @@ function isUpcoming(trip: Trip): boolean {
 
 export default function TravelPage() {
   const [trips, setTrips] = useState<Trip[]>([]);
+  const [suggestions, setSuggestions] = useState<MergeSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +56,8 @@ export default function TravelPage() {
     try {
       const data = await getTrips();
       setTrips(data);
+      // Suggestions may take a moment (country lookup for new trips); never block the list
+      getMergeSuggestions().then(setSuggestions).catch((err) => console.error(err));
     } catch (err) {
       setError('Reisen konnten nicht geladen werden. Bitte erneut versuchen.');
       console.error(err);
@@ -102,6 +106,19 @@ export default function TravelPage() {
           >
             Erneut versuchen
           </button>
+        </div>
+      )}
+
+      {/* Merge suggestions */}
+      {!loading && suggestions.length > 0 && (
+        <div className="space-y-3 mb-8">
+          {suggestions.map((s) => (
+            <MergeSuggestionBanner
+              key={s.trips.map((t) => t.id).join('-')}
+              suggestion={s}
+              onDone={load}
+            />
+          ))}
         </div>
       )}
 

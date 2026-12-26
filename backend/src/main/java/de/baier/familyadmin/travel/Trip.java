@@ -39,6 +39,10 @@ public class Trip {
     @Column(name = "end_date", nullable = false)
     private LocalDate endDate;
 
+    /** German name of the destination country (e.g. "Ägypten"); null until resolved. */
+    @Column(length = 100)
+    private String country;
+
     @Column(columnDefinition = "TEXT")
     private String description;
 

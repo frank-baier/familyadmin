@@ -45,6 +45,9 @@ public class TripService {
     public Trip updateTrip(UUID id, TripRequest req, User currentUser) {
         var trip = getById(id);
         trip.setTitle(req.title());
+        if (!req.destination().equals(trip.getDestination())) {
+            trip.setCountry(null); // re-resolved for merge suggestions
+        }
         trip.setDestination(req.destination());
         trip.setStartDate(req.startDate());
         trip.setEndDate(req.endDate());

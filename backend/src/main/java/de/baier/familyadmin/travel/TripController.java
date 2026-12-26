@@ -4,6 +4,7 @@ import de.baier.familyadmin.recipes.PhotoService;
 import de.baier.familyadmin.user.User;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -22,6 +23,26 @@ public class TripController {
 
     private final TripService tripService;
     private final PhotoService photoService;
+    private final TripMergeService tripMergeService;
+
+    public record MergeRequest(@NotEmpty List<UUID> tripIds, String title) {}
+
+    /** Trips to the same country starting within four weeks of each other, proposed as one trip. */
+    @GetMapping("/merge-suggestions")
+    public ResponseEntity<List<TripMergeService.MergeSuggestion>> mergeSuggestions() {
+        return ResponseEntity.ok(tripMergeService.getSuggestions());
+    }
+
+    @PostMapping("/merge-suggestions/dismiss")
+    public ResponseEntity<Void> dismissMergeSuggestion(@Valid @RequestBody MergeRequest request) {
+        tripMergeService.dismiss(request.tripIds());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/merge")
+    public ResponseEntity<TripResponse> merge(@Valid @RequestBody MergeRequest request) {
+        return ResponseEntity.ok(TripResponse.from(tripMergeService.merge(request.tripIds(), request.title())));
+    }
 
     @GetMapping
     public ResponseEntity<List<TripResponse>> getAll() {

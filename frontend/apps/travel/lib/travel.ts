@@ -28,6 +28,7 @@ export interface Trip {
   id: string;
   title: string;
   destination: string;
+  country: string | null;
   startDate: string;    // ISO date string "YYYY-MM-DD"
   endDate: string;      // ISO date string "YYYY-MM-DD"
   description: string | null;
@@ -64,6 +65,22 @@ export interface PackingItemRequest {
   personal?: boolean;
   category?: string;
   position?: number;
+}
+
+export interface MergeSuggestion {
+  country: string;
+  proposedTitle: string;
+  startDate: string;
+  endDate: string;
+  targetTripId: string;
+  trips: {
+    id: string;
+    title: string;
+    destination: string;
+    startDate: string;
+    endDate: string;
+    documentCount: number;
+  }[];
 }
 
 // ─── API Functions ──────────────────────────────────────────────────────────
@@ -128,5 +145,26 @@ export async function togglePackingItem(
 export async function deletePackingItem(tripId: string, itemId: string): Promise<void> {
   return apiFetch<void>(`/api/trips/${tripId}/packing/${itemId}`, {
     method: 'DELETE',
+  });
+}
+
+/** Trips to the same country within four weeks of each other, proposed as one trip */
+export async function getMergeSuggestions(): Promise<MergeSuggestion[]> {
+  return apiFetch<MergeSuggestion[]>('/api/trips/merge-suggestions');
+}
+
+/** Merge several trips into one (documents, flights, lists move over) */
+export async function mergeTrips(tripIds: string[], title?: string): Promise<Trip> {
+  return apiFetch<Trip>('/api/trips/merge', {
+    method: 'POST',
+    body: JSON.stringify({ tripIds, title }),
+  });
+}
+
+/** Do not suggest merging these trips again */
+export async function dismissMergeSuggestion(tripIds: string[]): Promise<void> {
+  return apiFetch<void>('/api/trips/merge-suggestions/dismiss', {
+    method: 'POST',
+    body: JSON.stringify({ tripIds }),
   });
 }

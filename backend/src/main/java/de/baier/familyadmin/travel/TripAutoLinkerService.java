@@ -38,6 +38,10 @@ public class TripAutoLinkerService {
     private static final Pattern IATA_PATTERN = Pattern.compile("\\b([A-Z]{3})\\b");
     private static final Pattern DD_MM_PATTERN = Pattern.compile("(\\d{1,2})\\.(\\d{2})\\.");
     private static final Pattern FOLDER_YEAR_PATTERN = Pattern.compile("^(\\d{4})");
+    /** IATA flight number: 2-char airline code (not both digits) + 1–4 digits, e.g. PC940, U21234. */
+    private static final Pattern FLIGHT_NUMBER_PATTERN = Pattern.compile("^(?:[A-Z]{2}|[A-Z]\\d|\\d[A-Z])\\d{1,4}[A-Z]?$");
+    /** Longer "flights" mean the LLM mixed up a date (e.g. took the booking date as departure). */
+    private static final long MAX_FLIGHT_HOURS = 30;
     private static final int MAX_TEXT_FOR_LLM = 3_000;
     private static final int EXCERPT_STEP = 300;
     private static final List<String> BOOKING_KEYWORDS = List.of(
@@ -179,7 +183,7 @@ public class TripAutoLinkerService {
                 {
                   "documentType": "flight" or "accommodation" or "car_rental" or "general" or "not_travel",
                   "tripTitle": "short descriptive trip name",
-                  "destination": "main destination city or country, ALWAYS its German name (e.g. Kairo, Zürich, Mailand, Lissabon), even if the document is in English",
+                  "destination": "main destination city or country where the travellers stay, ALWAYS its German name (e.g. Kairo, Hurghada, Mailand, Lissabon), even if the document is in English. NEVER the home airport (Basel, Mulhouse, Zürich): for a flight back home (e.g. Hurghada → Basel) use the departure city (Hurghada)",
                   "startDate": "YYYY-MM-DD or null",
                   "endDate": "YYYY-MM-DD or null",
                   "flight": {
@@ -309,16 +313,43 @@ public class TripAutoLinkerService {
         String arrCode = extractIata(f.arrivalAirport());
         String flightNum = StringUtils.hasText(f.flightNumber())
                 ? f.flightNumber().toUpperCase().replaceAll("\\s+", "") : null;
+        if (flightNum != null && !FLIGHT_NUMBER_PATTERN.matcher(flightNum).matches()) {
+            // e.g. the booking code "2ZG2FH" taken for a flight number
+            log.info("'{}' is no flight number (booking code?), ignored", flightNum);
+            flightNum = null;
+        }
 
         if (flightNum == null && !StringUtils.hasText(f.departureAirport()) && !StringUtils.hasText(f.arrivalAirport())) {
             log.info("Flight in trip '{}' has neither number nor airports, no transport leg created", trip.getTitle());
             return;
         }
 
-        // Deduplicate by flight number or IATA route
+        // No invented dates: without a departure time the trip start (often a year-only fallback)
+        // used to become the departure.
+        Instant dep = toInstant(f.departureDateTime(), null);
+        Instant arr = toInstant(f.arrivalDateTime(), null);
+        if (dep == null && arr == null) {
+            log.info("Flight {} ({} → {}) has no date/time, no transport leg created",
+                    flightNum, f.departureAirport(), f.arrivalAirport());
+            return;
+        }
+        if (dep == null) dep = arr.minusSeconds(3600);
+        if (arr != null && arr.isAfter(dep.plusSeconds(MAX_FLIGHT_HOURS * 3600))) {
+            log.info("Flight {} would take {} h ({} → {}): a date was misread (booking date?), no transport leg created",
+                    flightNum, java.time.Duration.between(dep, arr).toHours(), dep, arr);
+            return;
+        }
+        if (arr == null || !arr.isAfter(dep)) arr = dep.plusSeconds(3600);
+        final String fn = flightNum;
+        final Instant depAt = dep;
+
+        // Deduplicate by flight number, IATA route or departure time (the same flight with
+        // misread airports, e.g. "EWR → IST" next to "BSL → SAW" at the same minute)
         boolean exists = transportLegRepository.findByTripIdOrderByDepartureAtAscPositionAsc(trip.getId())
                 .stream().anyMatch(leg -> {
-                    if (flightNum != null && flightNum.equalsIgnoreCase(leg.getFlightNumber())) return true;
+                    if (fn != null && fn.equalsIgnoreCase(leg.getFlightNumber())) return true;
+                    if (leg.getDepartureAt() != null
+                            && Math.abs(java.time.Duration.between(leg.getDepartureAt(), depAt).toMinutes()) <= 60) return true;
                     return depCode != null && arrCode != null
                             && containsIata(leg.getFromLocation(), depCode)
                             && containsIata(leg.getToLocation(), arrCode);
@@ -328,10 +359,6 @@ public class TripAutoLinkerService {
                     f.departureAirport(), f.arrivalAirport());
             return;
         }
-
-        Instant dep = toInstant(f.departureDateTime(), trip.getStartDate());
-        Instant arr = toInstant(f.arrivalDateTime(), null);
-        if (arr == null || !arr.isAfter(dep)) arr = dep.plusSeconds(3600);
 
         int position = transportLegRepository.findByTripIdOrderByDepartureAtAscPositionAsc(trip.getId()).size();
 
@@ -358,6 +385,10 @@ public class TripAutoLinkerService {
         if (StringUtils.hasText(localDateTime)) {
             try {
                 String s = localDateTime.length() > 16 ? localDateTime.substring(0, 16) : localDateTime;
+                if (s.length() == 10) {
+                    // date without time: noon, so the day stays right in every time zone
+                    return LocalDate.parse(s).atTime(12, 0).atZone(ZURICH).toInstant();
+                }
                 return LocalDateTime.parse(s, DT_FMT).atZone(ZURICH).toInstant();
             } catch (Exception ignored) {}
         }
