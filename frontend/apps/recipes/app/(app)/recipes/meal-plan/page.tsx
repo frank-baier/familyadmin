@@ -1,196 +1,118 @@
 'use client';
 
-/**
- * Meal Plan page — /recipes/meal-plan
- * - Shows a weekly grid (Mon–Sun) with 4 meal slots per day
- * - Prev / Next week navigation
- * - "This week" button resets to current Monday
- * - Fetches meal plans and recipes on mount and when week changes
- */
+/** The family's meals for one week: a table on a desktop, a list per day on a phone. */
 
-import { useState, useEffect, useCallback } from 'react';
-import { WeeklyPlanner } from '@/components/recipes/WeeklyPlanner';
-import {
-  getMealPlan,
-  getMondayOf,
-  toISODate,
-  addDays,
-  formatWeekRange,
-} from '@/lib/recipes-mealplan';
-import type { MealPlan, RecipeSummary } from '@/lib/recipes-mealplan';
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { appLink } from '@familyadmin/shared/design/links';
+import { ErrorNote, HeadAction, LoadingRows, Page, useDesk } from '@familyadmin/shared/design/Page';
+import { Button, Group, IconButton, Row, SectionHead, Status, Table, confirmSheet } from '@familyadmin/shared/foundation/Design';
+import { toast } from '@familyadmin/shared/foundation/toast';
+import { RecipePicker } from '@/components/recipes/RecipePicker';
 import { getRecipes } from '@/lib/recipes';
-import type { Recipe } from '@/lib/recipes';
+import {
+  MEAL_SLOTS, MEAL_SLOT_LABELS, addDays, formatDayLabel, formatWeekRange, getMealPlan, getMondayOf, removeMealPlan, setMealPlan, toISODate,
+} from '@/lib/recipes-mealplan';
+import type { MealPlan, MealSlot, RecipeSummary } from '@/lib/recipes-mealplan';
 
-/** Map a full Recipe to the slim RecipeSummary shape used by the planner */
-function toRecipeSummary(r: Recipe): RecipeSummary {
-  return { id: r.id, name: r.title, imageUrl: r.photoUrl };
-}
+interface Target { date: Date; slot: MealSlot }
 
 export default function MealPlanPage() {
-  // Week state: the Monday of the displayed week
-  const [monday, setMonday] = useState<Date>(() => getMondayOf(new Date()));
+  const desk = useDesk();
+  const [monday, setMonday] = useState(() => getMondayOf(new Date()));
+  const [plans, setPlans] = useState<MealPlan[] | null>(null);
+  const [error, setError] = useState(false);
+  const [recipes, setRecipes] = useState<RecipeSummary[] | null>(null);
+  const [target, setTarget] = useState<Target | null>(null);
 
-  const [mealPlans, setMealPlans] = useState<MealPlan[]>([]);
-  const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
-  const [loadingPlans, setLoadingPlans] = useState(true);
-  const [loadingRecipes, setLoadingRecipes] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // ─── Fetch meal plans for current week ─────────────────────────────────────
-  const fetchMealPlans = useCallback(async (weekMonday: Date) => {
-    setLoadingPlans(true);
-    setError(null);
+  const load = useCallback(async () => {
+    setError(false);
     try {
-      const from = toISODate(weekMonday);
-      const to = toISODate(addDays(weekMonday, 6));
-      const data = await getMealPlan(from, to);
-      setMealPlans(data);
-    } catch (err) {
-      console.error('Failed to load meal plans:', err);
-      setError('Mahlzeitenpläne konnten nicht geladen werden. Bitte erneut versuchen.');
-    } finally {
-      setLoadingPlans(false);
+      setPlans(await getMealPlan(toISODate(monday), toISODate(addDays(monday, 6))));
+    } catch {
+      setError(true);
     }
+  }, [monday]);
+  useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    getRecipes(0, 1000)
+      .then((data) => setRecipes(data.content.map((r) => ({ id: r.id, name: r.title, imageUrl: r.photoUrl }))))
+      .catch(() => setRecipes([]));
   }, []);
 
-  // ─── Fetch recipes once ─────────────────────────────────────────────────────
-  useEffect(() => {
-    async function loadRecipes() {
-      setLoadingRecipes(true);
-      try {
-        const data = await getRecipes(0, 1000);
-        setRecipes(data.content.map(toRecipeSummary));
-      } catch (err) {
-        console.error('Failed to load recipes:', err);
-        // Non-fatal: picker will show empty list
-      } finally {
-        setLoadingRecipes(false);
-      }
+  const goTo = (next: Date) => { setPlans(null); setMonday(next); };
+  const thisWeek = getMondayOf(new Date());
+  const today = toISODate(new Date());
+  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const mealAt = (date: Date, slot: MealSlot) => plans?.find((p) => p.date === toISODate(date) && p.slot === slot);
+
+  async function choose(recipe: RecipeSummary) {
+    if (!target) return;
+    const { date, slot } = target;
+    setTarget(null);
+    try {
+      const saved = await setMealPlan(toISODate(date), slot, recipe.id);
+      setPlans((prev) => [...(prev ?? []).filter((p) => !(p.date === saved.date && p.slot === slot)), saved]);
+    } catch {
+      toast('Mahlzeit konnte nicht gespeichert werden.');
     }
-    loadRecipes();
-  }, []);
-
-  // Fetch meal plans whenever the week changes
-  useEffect(() => {
-    fetchMealPlans(monday);
-  }, [monday, fetchMealPlans]);
-
-  // ─── Week navigation ────────────────────────────────────────────────────────
-  function goToPrevWeek() {
-    setMonday((prev) => addDays(prev, -7));
   }
 
-  function goToNextWeek() {
-    setMonday((prev) => addDays(prev, 7));
+  async function remove(meal: MealPlan) {
+    if (!(await confirmSheet({ title: `„${meal.recipe.name}“ aus dem Plan nehmen?`, confirm: 'Entfernen' }))) return;
+    try {
+      await removeMealPlan(meal.date, meal.slot);
+      setPlans((prev) => (prev ?? []).filter((p) => p !== meal));
+    } catch {
+      toast('Mahlzeit konnte nicht entfernt werden.');
+    }
   }
 
-  function goToThisWeek() {
-    setMonday(getMondayOf(new Date()));
-  }
-
-  const isCurrentWeek = toISODate(monday) === toISODate(getMondayOf(new Date()));
+  const dayName = (date: Date) => (toISODate(date) === today ? <Status tone="accent">{formatDayLabel(date)}</Status> : formatDayLabel(date));
+  const removeButton = (meal: MealPlan) => (
+    <IconButton label={`${meal.recipe.name} entfernen`} icon="x" onClick={() => remove(meal)} />
+  );
 
   return (
-    <div className="max-w-6xl mx-auto">
-      {/* Page header */}
-      <div className="flex items-start justify-between mb-8 gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Mahlzeitenplan</h1>
-          <p className="text-slate-500 text-sm mt-1">Familienmahlzeiten für die Woche planen</p>
-        </div>
-      </div>
-
-      {/* Week navigation */}
-      <div className="flex items-center gap-3 mb-6 flex-wrap">
-        <button
-          onClick={goToPrevWeek}
-          aria-label="Vorherige Woche"
-          className="glass w-9 h-9 flex items-center justify-center rounded-2xl
-                     text-slate-600 hover:text-slate-900
-                     focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500
-                     transition-colors duration-150"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.75 19.5L8.25 12l7.5-7.5" />
-          </svg>
-        </button>
-
-        <span className="text-sm font-semibold text-slate-800 min-w-[180px] text-center">
-          {formatWeekRange(monday)}
-        </span>
-
-        <button
-          onClick={goToNextWeek}
-          aria-label="Nächste Woche"
-          className="glass w-9 h-9 flex items-center justify-center rounded-2xl
-                     text-slate-600 hover:text-slate-900
-                     focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500
-                     transition-colors duration-150"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.25 4.5l7.5 7.5-7.5 7.5" />
-          </svg>
-        </button>
-
-        {!isCurrentWeek && (
-          <button
-            onClick={goToThisWeek}
-            className="btn-secondary ml-2"
-          >
-            Diese Woche
-          </button>
-        )}
-      </div>
-
-      {/* Error banner */}
-      {error && (
-        <div
-          role="alert"
-          className="rounded-2xl bg-red-50/80 border border-red-200/60 px-5 py-3 text-sm text-red-700 mb-6
-                     flex items-center justify-between"
-        >
-          {error}
-          <button
-            onClick={() => fetchMealPlans(monday)}
-            className="ml-4 text-xs font-medium text-red-700 underline hover:no-underline"
-          >
-            Erneut versuchen
-          </button>
-        </div>
-      )}
-
-      {/* Loading skeleton */}
-      {loadingPlans && (
-        <div className="space-y-2 animate-pulse">
-          <div className="grid grid-cols-[80px_repeat(7,1fr)] gap-1">
-            <div />
-            {Array.from({ length: 7 }).map((_, i) => (
-              <div key={i} className="h-10 rounded-2xl bg-white/40" />
-            ))}
-          </div>
-          {Array.from({ length: 4 }).map((_, row) => (
-            <div key={row} className="grid grid-cols-[80px_repeat(7,1fr)] gap-1">
-              <div className="h-[72px] flex items-center justify-end pr-3">
-                <div className="h-3 w-14 bg-white/40 rounded" />
-              </div>
-              {Array.from({ length: 7 }).map((_, col) => (
-                <div key={col} className="h-[72px] rounded-2xl bg-white/40" />
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Planner grid */}
-      {!loadingPlans && (
-        <WeeklyPlanner
-          monday={monday}
-          mealPlans={mealPlans}
-          recipes={recipes}
-          recipesLoading={loadingRecipes}
-          onMealPlansChange={setMealPlans}
-        />
-      )}
-    </div>
+    <Page title="Wochenplan" subtitle={formatWeekRange(monday)}
+      actions={(
+        <>
+          <HeadAction label="Vorige Woche" icon="chevL" onClick={() => goTo(addDays(monday, -7))} />
+          <HeadAction label="Nächste Woche" icon="chevR" onClick={() => goTo(addDays(monday, 7))} />
+        </>
+      )}>
+      {toISODate(monday) !== toISODate(thisWeek) && <div><Button size="compact" onClick={() => goTo(thisWeek)}>Diese Woche</Button></div>}
+      {error ? <ErrorNote onRetry={load}>Der Wochenplan konnte nicht geladen werden.</ErrorNote> : !plans ? <LoadingRows /> : desk ? (
+        <Table<Date> label="Wochenplan" rows={days} rowKey={toISODate} columns={[
+          { id: 'day', head: 'Tag', cell: dayName },
+          ...MEAL_SLOTS.map((slot) => ({
+            id: slot, head: MEAL_SLOT_LABELS[slot], wrap: true,
+            cell: (date: Date) => {
+              const meal = mealAt(date, slot);
+              return meal ? (
+                <span className="fa-meal"><Link className="fa-name" href={`/recipes/${meal.recipe.id}`}>{meal.recipe.name}</Link>{removeButton(meal)}</span>
+              ) : (
+                <IconButton label={`${MEAL_SLOT_LABELS[slot]} am ${formatDayLabel(date)} planen`} icon="plus" onClick={() => setTarget({ date, slot })} />
+              );
+            },
+          })),
+        ]} />
+      ) : days.map((date) => (
+        <section key={toISODate(date)}>
+          <SectionHead title={formatDayLabel(date)} hint={toISODate(date) === today ? 'Heute' : undefined} />
+          <Group label={formatDayLabel(date)}>
+            {MEAL_SLOTS.map((slot) => {
+              const meal = mealAt(date, slot);
+              return meal
+                ? <Row key={slot} title={meal.recipe.name} subtitle={MEAL_SLOT_LABELS[slot]} href={`/recipes/${meal.recipe.id}`} link={appLink} endAction={removeButton(meal)} />
+                : <Row key={slot} more title={`${MEAL_SLOT_LABELS[slot]} planen`} onClick={() => setTarget({ date, slot })} />;
+            })}
+          </Group>
+        </section>
+      ))}
+      <RecipePicker open={target !== null} recipes={recipes ?? []} loading={!recipes} onSelect={choose} onClose={() => setTarget(null)}
+        title={target ? `${MEAL_SLOT_LABELS[target.slot]}, ${formatDayLabel(target.date)}` : 'Rezept wählen'} />
+    </Page>
   );
 }

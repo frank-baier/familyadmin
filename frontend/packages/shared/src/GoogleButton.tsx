@@ -86,7 +86,7 @@ export function GoogleButton({ onCredential, text = 'signin_with', fallback = nu
           type: 'standard',
           theme: 'outline',
           size: 'large',
-          shape: 'pill',
+          shape: 'rectangular',
           text,
           locale: 'de',
           width: Math.min(ref.current.offsetWidth || 320, 400),
@@ -102,7 +102,7 @@ export function GoogleButton({ onCredential, text = 'signin_with', fallback = nu
 
   if (state === 'off') return <>{fallback}</>;
   if (state === 'error') {
-    return <p className="text-center text-xs text-slate-400">Google-Anmeldung gerade nicht verfügbar.</p>;
+    return <p className="fa-quiet">Google-Anmeldung gerade nicht verfügbar.</p>;
   }
   return (
     <>

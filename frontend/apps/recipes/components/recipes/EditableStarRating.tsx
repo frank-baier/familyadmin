@@ -13,7 +13,6 @@ interface EditableStarRatingProps {
 export function EditableStarRating({ rating, onChange, size = 'sm', disabled = false }: EditableStarRatingProps) {
   const [hovered, setHovered] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
-  const starSize = size === 'md' ? 'w-5 h-5' : 'w-4 h-4';
   const display = hovered ?? rating ?? 0;
 
   async function handleClick(e: React.MouseEvent, star: number) {
@@ -30,38 +29,16 @@ export function EditableStarRating({ rating, onChange, size = 'sm', disabled = f
   }
 
   return (
-    <span
-      className={`inline-flex items-center gap-0.5 ${saving ? 'opacity-60' : ''}`}
-      onClick={(e) => e.stopPropagation()}
-      role="radiogroup"
-      aria-label="Bewertung bearbeiten"
-    >
-      {Array.from({ length: 5 }).map((_, i) => {
-        const star = i + 1;
-        return (
-          <button
-            key={star}
-            type="button"
-            disabled={disabled || saving}
-            onClick={(e) => handleClick(e, star)}
-            onMouseEnter={() => setHovered(star)}
-            onMouseLeave={() => setHovered(null)}
-            aria-label={`${star} Stern${star !== 1 ? 'e' : ''}`}
-            aria-checked={rating === star}
-            role="radio"
-            className="focus:outline-none focus:ring-1 focus:ring-indigo-400 rounded disabled:cursor-not-allowed"
-          >
-            <svg
-              className={`${starSize} transition-colors ${star <= display ? 'text-amber-400' : 'text-slate-200 hover:text-amber-200'}`}
-              fill="currentColor"
-              viewBox="0 0 20 20"
-              aria-hidden="true"
-            >
-              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-            </svg>
-          </button>
-        );
-      })}
+    <span className={`fa-stars fa-stars--${size}`} onClick={(e) => e.stopPropagation()} role="radiogroup" aria-label="Bewertung">
+      {[1, 2, 3, 4, 5].map((star) => (
+        <button key={star} type="button" role="radio" aria-checked={rating === star} aria-label={`${star} Stern${star !== 1 ? 'e' : ''}`}
+          disabled={disabled || saving} data-on={star <= display || undefined}
+          onClick={(e) => handleClick(e, star)} onMouseEnter={() => setHovered(star)} onMouseLeave={() => setHovered(null)}>
+          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path d="M10 1.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L10 14.9l-5.2 2.7 1-5.8L1.6 7.7l5.8-.8L10 1.6z" />
+          </svg>
+        </button>
+      ))}
     </span>
   );
 }

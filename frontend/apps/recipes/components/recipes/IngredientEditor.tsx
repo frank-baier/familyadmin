@@ -8,8 +8,8 @@
  * - Enter key on name field adds new row
  */
 
-import { useRef, useEffect, useState } from 'react';
-import type { RecipeIngredientRequest } from '@/lib/recipes';
+import { Button, Field, IconButton, Select } from '@familyadmin/shared/foundation/Design';
+import { UNIT_LABEL } from '@/lib/ingredient-groups';
 
 // ─── Unit options ────────────────────────────────────────────────────────────
 
@@ -33,16 +33,8 @@ interface IngredientEditorProps {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export function IngredientEditor({ items, onChange }: IngredientEditorProps) {
-  const [justAddedIdx, setJustAddedIdx] = useState<number | null>(null);
-  const nameRefs = useRef<(HTMLInputElement | null)[]>([]);
-
-  // Autofocus newly added row
-  useEffect(() => {
-    if (justAddedIdx !== null) {
-      nameRefs.current[justAddedIdx]?.focus();
-      setJustAddedIdx(null);
-    }
-  }, [justAddedIdx]);
+  // After the new rows are rendered
+  const focusRow = (index: number) => setTimeout(() => document.getElementById(`ingredient-${index}`)?.focus(), 0);
 
   function addItem(afterIndex?: number) {
     const newItems = [...items];
@@ -51,36 +43,17 @@ export function IngredientEditor({ items, onChange }: IngredientEditorProps) {
     const section = items[insertAt - 1]?.section ?? null;
     newItems.splice(insertAt, 0, { name: '', amount: '', unit: '', section });
     onChange(newItems);
-    setJustAddedIdx(insertAt);
+    focusRow(insertAt);
   }
 
   function removeItem(index: number) {
     const newItems = items.filter((_, i) => i !== index);
     onChange(newItems);
-    setTimeout(() => {
-      if (index > 0) {
-        nameRefs.current[index - 1]?.focus();
-      }
-    }, 0);
+    if (index > 0) focusRow(index - 1);
   }
 
-  function updateName(index: number, value: string) {
-    const newItems = [...items];
-    newItems[index] = { ...newItems[index], name: value };
-    onChange(newItems);
-  }
-
-  function updateAmount(index: number, value: string) {
-    const newItems = [...items];
-    newItems[index] = { ...newItems[index], amount: value };
-    onChange(newItems);
-  }
-
-  function updateUnit(index: number, value: Unit) {
-    const newItems = [...items];
-    newItems[index] = { ...newItems[index], unit: value };
-    onChange(newItems);
-  }
+  const update = (index: number, change: Partial<IngredientRow>) =>
+    onChange(items.map((item, i) => (i === index ? { ...item, ...change } : item)));
 
   function handleNameKeyDown(e: React.KeyboardEvent<HTMLInputElement>, index: number) {
     if (e.key === 'Enter') {
@@ -93,116 +66,21 @@ export function IngredientEditor({ items, onChange }: IngredientEditorProps) {
   }
 
   return (
-    <div className="space-y-2">
-      {items.length === 0 && (
-        <p className="text-xs text-slate-400 italic py-1">
-          Keine Zutaten — unten eine hinzufügen.
-        </p>
-      )}
-
+    <div className="ds-stack">
       {items.map((item, index) => (
-        <div key={index} className="flex items-center gap-2 group">
-          {/* Drag handle hint (decorative) */}
-          <div
-            className="w-4 h-4 shrink-0 flex items-center justify-center text-slate-300"
-            aria-hidden="true"
-          >
-            <svg viewBox="0 0 16 16" fill="currentColor" className="w-3.5 h-3.5">
-              <circle cx="5" cy="4" r="1.25" />
-              <circle cx="11" cy="4" r="1.25" />
-              <circle cx="5" cy="8" r="1.25" />
-              <circle cx="11" cy="8" r="1.25" />
-              <circle cx="5" cy="12" r="1.25" />
-              <circle cx="11" cy="12" r="1.25" />
-            </svg>
-          </div>
-
-          {/* Amount */}
-          <input
-            type="number"
-            value={item.amount}
-            onChange={(e) => updateAmount(index, e.target.value)}
-            placeholder="Menge"
-            min="0"
-            step="any"
-            className="w-16 shrink-0 text-sm bg-transparent border-0 border-b border-slate-200
-                       focus:border-indigo-400 focus:outline-none px-0 py-1
-                       text-slate-700 placeholder:text-slate-300
-                       transition-colors duration-150"
-            aria-label={`Menge für Zutat ${index + 1}`}
-          />
-
-          {/* Unit */}
-          <select
-            value={item.unit}
-            onChange={(e) => updateUnit(index, e.target.value as Unit)}
-            className="w-20 shrink-0 text-sm bg-transparent border-0 border-b border-slate-200
-                       focus:border-indigo-400 focus:outline-none px-0 py-1
-                       text-slate-700
-                       transition-colors duration-150"
-            aria-label={`Einheit für Zutat ${index + 1}`}
-          >
-            {/* Imported units (e.g. "EL", "Bund") aren't in UNITS — show them instead of a blank select */}
-            {!(UNITS as readonly string[]).includes(item.unit) && (
-              <option value={item.unit}>{item.unit}</option>
-            )}
-            {UNITS.map((u) => (
-              <option key={u} value={u}>
-                {u === '' ? '—' : u}
-              </option>
-            ))}
-          </select>
-
-          {/* Name */}
-          <input
-            ref={(el) => {
-              nameRefs.current[index] = el;
-            }}
-            type="text"
-            value={item.name}
-            onChange={(e) => updateName(index, e.target.value)}
-            onKeyDown={(e) => handleNameKeyDown(e, index)}
-            placeholder={`Zutat ${index + 1}`}
-            className="flex-1 min-w-0 text-sm bg-transparent border-0 border-b border-slate-200
-                       focus:border-indigo-400 focus:outline-none px-0 py-1
-                       text-slate-700 placeholder:text-slate-300
-                       transition-colors duration-150"
-            aria-label={`Name für Zutat ${index + 1}`}
-          />
-
-          {/* Remove */}
-          <button
-            type="button"
-            onClick={() => removeItem(index)}
-            className="w-6 h-6 shrink-0 flex items-center justify-center rounded-full
-                       text-slate-300 hover:text-red-500 hover:bg-red-50
-                       opacity-0 group-hover:opacity-100 focus:opacity-100
-                       transition-all duration-150
-                       focus:outline-none focus:ring-2 focus:ring-red-400"
-            aria-label={`Zutat ${index + 1} entfernen`}
-          >
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
+        <div key={index} className="fa-ing">
+          <Field className="ds-field--hidelabel" label={`Menge für Zutat ${index + 1}`} placeholder="Menge" type="number" min="0" step="any"
+            value={item.amount} onChange={(e) => update(index, { amount: e.target.value })} />
+          <Select hideLabel label={`Einheit für Zutat ${index + 1}`} value={item.unit} onChange={(e) => update(index, { unit: e.target.value as Unit })}>
+            {!(UNITS as readonly string[]).includes(item.unit) && <option value={item.unit}>{item.unit}</option>}
+            {UNITS.map((u) => <option key={u} value={u}>{u ? UNIT_LABEL[u] ?? u : 'ohne'}</option>)}
+          </Select>
+          <Field id={`ingredient-${index}`} className="ds-field--hidelabel" label={`Zutat ${index + 1}`} placeholder={`Zutat ${index + 1}`}
+            value={item.name} onChange={(e) => update(index, { name: e.target.value })} onKeyDown={(e) => handleNameKeyDown(e, index)} />
+          <IconButton label={`Zutat ${index + 1} entfernen`} icon="x" onClick={() => removeItem(index)} />
         </div>
       ))}
-
-      {/* Add ingredient button */}
-      <button
-        type="button"
-        onClick={() => addItem()}
-        className="flex items-center gap-2 mt-2 px-3 py-2 rounded-2xl text-xs font-semibold
-                   text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50/80
-                   border border-dashed border-indigo-200/80 hover:border-indigo-300
-                   transition-all duration-150 w-full
-                   focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1"
-      >
-        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4.5v15m7.5-7.5h-15" />
-        </svg>
-        Zutat hinzufügen
-      </button>
+      <div><Button size="compact" icon="plus" onClick={() => addItem()}>Zutat hinzufügen</Button></div>
     </div>
   );
 }

@@ -7,7 +7,7 @@ Self-hosted family management app — tasks, recipes, meal planning, and travel.
 | Layer | Tech |
 |-------|------|
 | Backend | Spring Boot 3.5, Java 21, PostgreSQL 16 |
-| Frontend | Next.js 16, React 19, Tailwind CSS 4 |
+| Frontend | Next.js 16, React 19, app-foundation design system, Tailwind CSS 4 |
 | Infra | Docker Compose, Caddy (auto-HTTPS), Hetzner Cloud |
 
 ---

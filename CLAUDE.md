@@ -135,7 +135,8 @@ HikariCP max pool = 5.
 ### Tech Stack
 - **Next.js 16.2** App Router, standalone output (Docker-optimized)
 - **React 19** with `useActionState` for forms (no react-hook-form)
-- **Tailwind CSS 4** — utility-first, no component library
+- **Design system**: app-foundation, copied into `packages/shared/src/foundation/` (do not edit); own additions in `packages/shared/src/design/`
+- **Tailwind CSS 4** — base styles; its colours map to the design tokens, new code hardly needs utility classes
 - **TypeScript 5**
 
 ### Route Structure
@@ -145,7 +146,7 @@ Each module is its own Next.js app in `frontend/apps/<module>/` (own container `
 ```
 app/
 ├── (auth)/login/          # Login page (centered layout)
-└── (app)/                 # Protected shell (Sidebar + SessionRestorer)
+└── (app)/                 # Protected shell (navigation + SessionRestorer)
     ├── dashboard/         # Module overview cards
     ├── tasks/             # List, create, detail, edit
     │   └── templates/     # Task templates (list, create, edit, use)
@@ -185,19 +186,23 @@ All API calls use `apiFetch<T>('/api/...', options)` from `@familyadmin/shared/a
 - Sends cookies (`credentials: 'include'`) for HttpOnly refresh token
 - Base URL from `NEXT_PUBLIC_API_URL` env var
 
-### Components
+### Components and Design System
 
-No external component library. All custom with Tailwind CSS.
+Build every page from the design system, not from Tailwind classes:
+
+- `@familyadmin/shared/foundation/Design`: Group, Row, Table, Button, Field, Select, Sheet, SectionHead, StatBand, EmptyState, Banner, …; `confirmSheet()` instead of `confirm()`; `toast()` from `foundation/toast`.
+- `@familyadmin/shared/design/Page`: `Page` (title, back, actions, `narrow` for forms), `HeadAction`, `ErrorNote`, `LoadingRows`, `useSubmit`, `useDesk`.
+- `@familyadmin/shared/design/DesignAppShell`: sidebar (from 900 px), phone tab bar and the navigation entries per module.
+- Own CSS: `design/design.css`, classes `.fa-*`, only `--ds-*` tokens (no raw colours or pixels). Accent and module colours live there too.
+- The app scrolls inside `<main id="main-content">`, not the window: use `pageScroller()` from `design/scroll`. Bars at the bottom edge go into `PageFooter` (`foundation/DesignShell`).
+- `Table` only on desktop (`useDesk()`), `Group`/`Row` on phones. Light mode only.
 
 | Directory | Components |
 |-----------|-----------|
-| `components/tasks/` | TaskCard, TaskForm, ChecklistEditor, ChecklistItem, TemplateForm |
-| `components/recipes/` | RecipeCard, RecipeForm, IngredientEditor, StepEditor, RecipePicker, WeeklyPlanner, MealSlotCell |
-| `components/travel/` | TripCard, TripForm, PackingList |
-| `shared: nav/` | Sidebar (role-based links), BottomNav, MobileHeader, UserMenu, ModuleLink |
-| `shared:` | AppShell, SessionRestorer, LoginPage |
-
-**Tailwind color conventions**: slate (neutral), indigo (primary/tasks), emerald (success/recipes), orange (travel), sky/violet (accents).
+| `tasks: components/tasks/` | TaskForm, ChecklistEditor, TemplateForm |
+| `recipes: components/recipes/` | RecipeForm, RecipeBody, RecipePhoto, IngredientEditor, StepEditor, RecipePicker, ImportSheet, CookSessionBar, EditableStarRating |
+| `travel: components/travel/` | TripForm, TripCover, TripMap, PackingList, TransportList, DocumentsList, HighlightsList, MergeSuggestionCard |
+| `shared:` | AppShell, SessionRestorer, LoginPage, GoogleButton |
 
 ---
 
@@ -246,7 +251,7 @@ NEXT_PUBLIC_API_URL=https://<your-domain>
 - **Frontend**: Server components for layout, client components (`'use client'`) for interactivity. Use `useActionState` for forms.
 - **New API endpoint**: Add Controller method → Service method → Repository if needed → DTO if needed.
 - **New DB column**: Add Flyway migration `V{N+1}__description.sql`. Never edit existing migrations.
-- **New frontend route**: Create `app/(app)/<route>/page.tsx` in the module's app. Add to Sidebar (shared) if user-facing.
+- **New frontend route**: Create `app/(app)/<route>/page.tsx` in the module's app. Add to the navigation in `design/DesignAppShell.tsx` (shared) if user-facing.
 - **Backend links into the UI**: build them with `ModuleLinks.of(appUrl, "<module>", path)`, not `appUrl + path`.
 - **Auth in frontend**: Always use `apiFetch` from `@familyadmin/shared/api`, never raw `fetch`.
 - **Admin features**: Guard with `@PreAuthorize("hasRole('ADMIN')")` on backend; check `user?.role === 'ADMIN'` on frontend.

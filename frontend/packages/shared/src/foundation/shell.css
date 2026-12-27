@@ -1,0 +1,137 @@
+/* Shared PWA shell mechanics (app-foundation registry module `pwa-shell`). Registry-owned: do not
+   edit in an application; `frontend-registry check` fails on any change. Look, top bar, nav items,
+   nav background and safe-area padding stay application-owned.
+
+   Everything sits in the `foundation` layer. Import this file before the application's own CSS,
+   so Tailwind utilities (`md:flex-row`, `md:hidden`) and unlayered application rules still win.
+
+   The first import of an app declares the order of every layer: a build that merges layer
+   statements (Lightning CSS in Vite) keeps the first one it meets. Tailwind's theme and base (its
+   preflight) come first, then this layer, then the design module's; Tailwind's components and
+   utilities and the app's unlayered CSS come after and win. Names only, no look. */
+@layer theme, base, foundation, design.tokens, design.brand, design.a11y, design.components;
+
+@layer foundation {
+  /* min-height, not height:100% + overflow:hidden: a locked document makes iOS standalone resolve
+     the bottom against the small viewport. Overscroll stays off: no rubber-banding of the shell. */
+  html {
+    min-height: 100%;
+    overscroll-behavior-y: none;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100%;
+  }
+
+  /* Lock the document only while the soft keyboard is open, so iOS cannot scroll the whole page
+     up behind it. */
+  html.keyboard-open,
+  html.keyboard-open body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  /* The shell fills the screen, in normal flow: position:fixed forces iOS standalone into the
+     small viewport and clips the nav. The right unit depends on the status bar style. With the
+     default status bar the web view starts below it and dvh is exact, while lvh overshoots by the
+     status bar height and pushes the nav off the bottom edge. */
+  .app-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  /* With black-translucent the web view covers the status bar, but dvh still stops one status bar
+     height short (measured: lvh 844, dvh and svh 797); only lvh reaches the physical bottom.
+     :where keeps the specificity of .app-shell, so the keyboard rule below still wins. The style
+     only exists in a standalone app: in a browser tab lvh is the height with the URL bar
+     retracted, so it would push the nav below the bottom edge (Chrome on Android). */
+  @media (display-mode: standalone) {
+    :where(html[data-shell-statusbar='black-translucent']) .app-shell {
+      height: 100lvh;
+    }
+  }
+
+  /* Bottom padding for the application's nav: the home-indicator inset, trimmed so the labels
+     sit close to the edge as in Omni, with a floor for screens without an inset. */
+  :root {
+    --shell-safe-bottom: max(calc(env(safe-area-inset-bottom) - 10px), 8px);
+  }
+
+  .app-shell-column {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-shell-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* The footer (a composer) sits between <main> and the nav and never scrolls with the page. */
+  .app-shell-footer {
+    flex-shrink: 0;
+    min-width: 0;
+  }
+
+  /* The nav is the last flex child: it sits on the bottom edge without a clearance offset. Its
+     background and bottom padding (var(--shell-safe-bottom)) belong to the application's nav element. */
+  .app-shell-nav {
+    flex-shrink: 0;
+  }
+
+  /* While the keyboard is open the shell follows the visual viewport. position:relative + top,
+     never transform, filter, perspective, will-change or contain: those make the shell a
+     containing block for fixed overlays inside it. */
+  .keyboard-open .app-shell {
+    height: var(--app-height, 100dvh);
+    position: relative;
+    top: var(--vv-offset-top, 0px);
+  }
+
+  /* Nav badge (NavBadge.tsx): a count or a dot at a nav item's icon. .nav-badge-anchor wraps the
+     icon; the badge sits over its top end corner out of flow, so appearing, growing to 99+ or
+     going never moves the icon or the label. Geometry only: background, colour, radius, ring and
+     font family are the application's (.nav-badge, [data-tone]); sizes via the variables. */
+  .nav-badge-anchor {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .nav-badge {
+    position: absolute;
+    top: var(--nav-badge-top, -4px);
+    inset-inline-start: calc(100% - var(--nav-badge-overlap, 8px));
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: var(--nav-badge-size, 18px);
+    min-width: var(--nav-badge-size, 18px);
+    padding-inline: 4px;
+    font-size: var(--nav-badge-font-size, 11px);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .nav-badge[data-dot] {
+    top: var(--nav-badge-dot-top, 0px);
+    inset-inline-start: calc(100% - var(--nav-badge-dot, 10px) / 2);
+    width: var(--nav-badge-dot, 10px);
+    height: var(--nav-badge-dot, 10px);
+    min-width: 0;
+    padding: 0;
+  }
+}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { Select } from '@familyadmin/shared/foundation/Design';
 import type { CategoryTotals, DayStat, MonthStat, SportCategory, YearStat } from '@/lib/sport';
 import { CATEGORY_META, CATEGORY_ORDER, compact, fmt0, fmt1, fmtHours, MONTHS_SHORT } from '@/lib/sport';
 import { Card, columnPath, INK, Legend, niceTicks, Segmented, TipRow, Tooltip, useWidth } from './chart-kit';
@@ -102,7 +103,7 @@ function StackedColumns({ rows, labels, metric, ghost, height = 220, ariaLabel }
               const v = pick(rows[hover].byCategory.find((b) => b.category === c) ?? { distanceKm: 0, hours: 0, count: 0 }, metric);
               return v > 0 ? <TipRow key={c} color={CATEGORY_META[c].color} label={CATEGORY_META[c].label} value={fmtMetric(v, metric)} /> : null;
             })}
-            <div className="hairline my-1" />
+            <div className="my-1 border-t border-slate-200" />
             <TipRow label="Gesamt" value={fmtMetric(totals[hover], metric)} />
             {ghost?.[hover] != null && <TipRow label="Vorjahr" value={fmtMetric(ghost[hover]!, metric)} />}
           </Tooltip>
@@ -141,10 +142,9 @@ export function MonthsChart({ months, years, metric, onMetric }: {
     <Card title="Monate" subtitle={`${year} · Strich = gleicher Monat ${year - 1}`}
       action={
         <div className="flex gap-2 flex-wrap items-center">
-          <select aria-label="Jahr" value={year} onChange={(e) => setYear(Number(e.target.value))}
-            className="rounded-full bg-stone-100 px-3 py-1 text-xs font-medium text-slate-700">
+          <Select hideLabel bare label="Jahr" value={year} onChange={(e) => setYear(Number(e.target.value))}>
             {[...years].reverse().map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
+          </Select>
           <Segmented label="Kennzahl" value={metric} onChange={onMetric} options={METRIC_OPTIONS} />
         </div>
       }>

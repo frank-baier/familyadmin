@@ -1,0 +1,22 @@
+/* FamilyAdmin's brand for the design system: the only file with raw colours.
+   Keeps today's amber and the warm page; everything else comes from foundation/design-tokens.css. */
+@layer design.brand {
+  :root {
+    --brand-core: #b45309;
+    --brand-partner: #fbbf24;
+    --brand-partner-end: #fb923c;
+    --brand-text: #92400e;
+    --brand-soft: #fcefd6;
+    --brand-page: #f4f2ec;
+    --brand-surface: #ffffff;
+    --brand-line: #e8e4da;
+    --brand-ink: #1c1917;
+    --brand-ink-muted: #5f5a52;
+    /* Overdue must not look like the brand: a clear red */
+    --brand-negative: #c01530;
+    --brand-warning: #a33c00;
+    --brand-text-dark: #f5b454;
+    --brand-indicator-dark: #e08b2c;
+    --brand-soft-dark: #46331c;
+  }
+}

@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { Change } from '@familyadmin/shared/design/format';
+import { Group, IconChip, Row, SectionHead, Select, StatBand } from '@familyadmin/shared/foundation/Design';
 import type { ActivityItem, DayStat, Insight, PersonalRecord, SportStats } from '@/lib/sport';
 import {
   CATEGORY_META, CATEGORY_ORDER, compact, fmt0, fmt1, fmtDate, fmtDuration, fmtHours, fmtSpeed, MONTHS_SHORT, WEEKDAYS_SHORT,
@@ -10,31 +12,17 @@ import { BLUE_RAMP, Card, columnPath, INK, Tooltip, useWidth } from './chart-kit
 // ─── Headline numbers ────────────────────────────────────────────────────────
 
 export function KpiTiles({ stats }: { stats: SportStats }) {
-  const { summary, ytd } = stats;
-  const delta = (cur: number, prev: number) => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
-  const tiles = [
-    { label: `Distanz ${ytd.year}`, value: `${fmt0(ytd.distanceKm)} km`, d: delta(ytd.distanceKm, ytd.prevDistanceKm) },
-    { label: `Zeit ${ytd.year}`, value: `${fmt0(ytd.hours)} h`, d: delta(ytd.hours, ytd.prevHours) },
-    { label: `Aktivitäten ${ytd.year}`, value: fmt0(ytd.count), d: delta(ytd.count, ytd.prevCount) },
-    { label: 'Wochen-Serie', value: `${stats.consistency.currentWeekStreak}`, sub: `Rekord ${stats.consistency.longestWeekStreak} Wochen` },
-  ];
+  const { ytd, consistency } = stats;
+  const versus = (cur: number, prev: number) => (prev > 0
+    ? { delta: <Change value={((cur - prev) / prev) * 100} label="gegenüber dem Vorjahr" /> }
+    : { context: 'kein Vorjahr' });
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      {tiles.map((t) => (
-        <div key={t.label} className="glass rounded-2xl p-4">
-          <p className="text-xs text-slate-500">{t.label}</p>
-          <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-0.5">{t.value}</p>
-          {'d' in t && t.d != null ? (
-            <p className={`text-xs font-medium mt-0.5 ${t.d >= 0 ? 'text-emerald-700' : 'text-slate-500'}`}>
-              {t.d >= 0 ? '▲' : '▼'} {fmt0(Math.abs(t.d))} % ggü. Vorjahr
-            </p>
-          ) : (
-            <p className="text-xs text-slate-400 mt-0.5">{'sub' in t ? t.sub : 'kein Vorjahr'}</p>
-          )}
-        </div>
-      ))}
-      <p className="sr-only">Seit {summary.firstDate}: {summary.activities} Aktivitäten.</p>
-    </div>
+    <StatBand items={[
+      { label: `Distanz ${ytd.year}`, value: `${fmt0(ytd.distanceKm)} km`, ...versus(ytd.distanceKm, ytd.prevDistanceKm) },
+      { label: `Zeit ${ytd.year}`, value: `${fmt0(ytd.hours)} h`, ...versus(ytd.hours, ytd.prevHours) },
+      { label: `Aktivitäten ${ytd.year}`, value: fmt0(ytd.count), ...versus(ytd.count, ytd.prevCount) },
+      { label: 'Wochen in Folge', value: consistency.currentWeekStreak, context: `Rekord ${consistency.longestWeekStreak}` },
+    ]} />
   );
 }
 
@@ -48,46 +36,31 @@ export function LifetimeCard({ stats }: { stats: SportStats }) {
     ...(s.calories > 0 ? [{ big: `${fmt0(s.calories / 250)}`, text: 'Tafeln Schokolade verbrannt', sub: `${compact(s.calories)} kcal` }] : []),
   ];
   return (
-    <Card title="Seit Beginn" subtitle={s.firstDate ? `${s.activities} Aktivitäten an ${fmt0(s.activeDays)} Tagen seit ${fmtDate(s.firstDate, { month: 'long', year: 'numeric' })}` : undefined}>
-      <ul className="grid grid-cols-2 gap-4">
-        {facts.map((f) => (
-          <li key={f.text}>
-            <p className="text-2xl font-semibold text-slate-900 tabular-nums">{f.big}</p>
-            <p className="text-sm text-slate-600">{f.text}</p>
-            <p className="text-xs text-slate-400">{f.sub}</p>
-          </li>
-        ))}
-      </ul>
+    <Card bare title="Seit Beginn" subtitle={s.firstDate ? `${s.activities} Aktivitäten an ${fmt0(s.activeDays)} Tagen seit ${fmtDate(s.firstDate, { month: 'long', year: 'numeric' })}` : undefined}>
+      <Group label="Seit Beginn">{facts.map((f) => <Row key={f.text} title={f.text} subtitle={f.sub} value={f.big} />)}</Group>
     </Card>
   );
 }
 
 // ─── Insights ────────────────────────────────────────────────────────────────
 
-const TONE: Record<Insight['tone'], { icon: string; cls: string }> = {
-  POSITIVE: { icon: '↗', cls: 'bg-emerald-50 text-emerald-700' },
-  NEUTRAL: { icon: 'i', cls: 'bg-stone-100 text-stone-600' },
-  WARNING: { icon: '!', cls: 'bg-amber-50 text-amber-700' },
-};
+const TONE = {
+  POSITIVE: { icon: 'trending', color: 2 },
+  NEUTRAL: { icon: 'info', color: 'neutral' },
+  WARNING: { icon: 'alert', color: 7 },
+} as const;
 
 export function Insights({ insights }: { insights: Insight[] }) {
   if (!insights.length) return null;
   return (
-    <section aria-labelledby="insights-h">
-      <h2 id="insights-h" className="section-label mb-3">Erkenntnisse</h2>
-      <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
+    <section>
+      <SectionHead title="Erkenntnisse" />
+      <Group label="Erkenntnisse">
         {insights.map((i) => (
-          <li key={i.title} className="glass rounded-2xl p-4 flex gap-3">
-            <span className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${TONE[i.tone].cls}`} aria-hidden="true">
-              {TONE[i.tone].icon}
-            </span>
-            <div className="min-w-0">
-              <p className="font-semibold text-slate-900 text-sm">{i.title}</p>
-              <p className="text-sm text-slate-600 leading-relaxed">{i.text}</p>
-            </div>
-          </li>
+          <Row key={i.title} lead={<IconChip icon={TONE[i.tone].icon} color={TONE[i.tone].color} soft size="md" />}
+            title={i.title} subtitle={i.text} subtitleWrap wrap />
         ))}
-      </ul>
+      </Group>
     </section>
   );
 }
@@ -229,46 +202,32 @@ export function RecordsCard({ records }: { records: PersonalRecord[] }) {
   const [cat, setCat] = useState(cats[0]);
   if (!cats.length) return null;
   return (
-    <Card title="Persönliche Bestwerte"
+    <Card bare title="Persönliche Bestwerte"
       action={cats.length > 1 ? (
-        <select aria-label="Sportart" value={cat} onChange={(e) => setCat(e.target.value as typeof cat)}
-          className="rounded-full bg-stone-100 px-3 py-1 text-xs font-medium text-slate-700">
+        <Select hideLabel bare label="Sportart" value={cat} onChange={(e) => setCat(e.target.value as typeof cat)}>
           {cats.map((c) => <option key={c} value={c}>{CATEGORY_META[c].label}</option>)}
-        </select>
+        </Select>
       ) : undefined}>
-      <ul className="divide-y divide-stone-100">
+      <Group label="Persönliche Bestwerte">
         {records.filter((r) => r.category === cat).map((r) => (
-          <li key={r.kind} className="py-2.5 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs text-slate-500">{r.label}</p>
-              <p className="text-sm text-slate-700 truncate">{r.activityName ?? 'Aktivität'} · {fmtDate(r.date)}</p>
-            </div>
-            <p className="text-lg font-semibold text-slate-900 tabular-nums shrink-0">{recordValue(r)}</p>
-          </li>
+          <Row key={r.kind} title={r.label} subtitle={[r.activityName ?? 'Aktivität', fmtDate(r.date)]} value={recordValue(r)} />
         ))}
-      </ul>
+      </Group>
     </Card>
   );
 }
 
 export function RecentCard({ recent }: { recent: ActivityItem[] }) {
   return (
-    <Card title="Letzte Aktivitäten">
-      <ul className="divide-y divide-stone-100">
+    <Card bare title="Letzte Aktivitäten">
+      <Group label="Letzte Aktivitäten">
         {recent.map((a) => (
-          <li key={a.id} className="py-2.5 flex items-center gap-3">
-            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: CATEGORY_META[a.category].color }} aria-hidden="true" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-slate-900 truncate">{a.name ?? a.sportType}</p>
-              <p className="text-xs text-slate-400">{a.sportType} · {fmtDate(a.start, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
-            </div>
-            <div className="text-right shrink-0 tabular-nums">
-              <p className="text-sm font-semibold text-slate-900">{a.distanceKm > 0 ? `${fmt1(a.distanceKm)} km` : fmtHours(a.hours)}</p>
-              <p className="text-xs text-slate-400">{a.distanceKm > 0 ? fmtHours(a.hours) : ''}{a.avgHr ? ` · ♥ ${fmt0(a.avgHr)}` : ''}</p>
-            </div>
-          </li>
+          <Row key={a.id} title={a.name ?? a.sportType}
+            subtitle={[a.sportType, fmtDate(a.start, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })]}
+            value={a.distanceKm > 0 ? `${fmt1(a.distanceKm)} km` : fmtHours(a.hours)}
+            meta={[a.distanceKm > 0 && fmtHours(a.hours), a.avgHr && `Puls ${fmt0(a.avgHr)}`].filter(Boolean).join(' · ') || undefined} />
         ))}
-      </ul>
+      </Group>
     </Card>
   );
 }

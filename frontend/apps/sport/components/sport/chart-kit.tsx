@@ -1,20 +1,21 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { SectionHead, Segment } from '@familyadmin/shared/foundation/Design';
 
-/** Chart tokens (light surface). Text never wears a series color. */
+/** Chart tokens from the design system. Text never wears a series color. */
 export const INK = {
-  primary: '#111111',
-  secondary: '#52514e',
-  muted: '#8a8984',
-  grid: '#ecece8',
-  axis: '#d4d4ce',
-  surface: '#ffffff',
-  neutralSeries: '#c8c8c2',
+  primary: 'var(--ds-color-text)',
+  secondary: 'var(--ds-color-text-muted)',
+  muted: 'var(--ds-color-text-subtle)',
+  grid: 'var(--ds-color-line)',
+  axis: 'var(--ds-color-line-input)',
+  surface: 'var(--ds-color-bg-surface)',
+  neutralSeries: 'var(--ds-color-line-input)',
 };
 
 /** Sequential blue ramp (light → dark) for magnitude. */
-export const BLUE_RAMP = ['#f0f0ec', '#cde2fb', '#86b6ef', '#3987e5', '#1c5cab', '#0d366b'];
+export const BLUE_RAMP = ['var(--ds-color-bg-fill)', '#cde2fb', '#86b6ef', '#3987e5', '#1c5cab', '#0d366b'];
 
 export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T>(null);
@@ -57,12 +58,12 @@ export function Tooltip({ x, y, width, children }: { x: number; y: number; width
   return (
     <div
       role="tooltip"
-      className="pointer-events-none absolute z-10 rounded-xl bg-white px-3 py-2 text-xs shadow-lg"
+      className="pointer-events-none absolute z-10 rounded-xl bg-surface px-3 py-2 text-xs shadow-lg"
       style={{
         left,
         top: Math.max(0, y - 8),
         transform: x > width - 190 ? 'translateX(-100%)' : undefined,
-        border: '1px solid #e8e8e4',
+        border: '1px solid var(--ds-color-line)',
         minWidth: 140,
       }}
     >
@@ -103,38 +104,18 @@ export function Legend({ items }: { items: { label: string; color: string; line?
 export function Segmented<T extends string>({ value, options, onChange, label }: {
   value: T; options: { key: T; label: string }[]; onChange: (v: T) => void; label: string;
 }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-full bg-stone-100 p-0.5">
-      {options.map((o) => (
-        <button
-          key={o.key}
-          role="radio"
-          aria-checked={value === o.key}
-          onClick={() => onChange(o.key)}
-          className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
-            value === o.key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
+  return <Segment<T> small inline label={label} value={value} onChange={onChange} options={options.map((o) => ({ value: o.key, label: o.label }))} />;
 }
 
-export function Card({ title, subtitle, action, children, className = '' }: {
-  title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; className?: string;
+export function Card({ title, subtitle, action, bare, children }: {
+  title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode;
+  /** The content brings its own surface (a Group). */
+  bare?: boolean;
 }) {
   return (
-    <section className={`glass rounded-3xl p-5 ${className}`}>
-      <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
-        <div className="min-w-0">
-          <h2 className="font-semibold text-slate-900">{title}</h2>
-          {subtitle && <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>}
-        </div>
-        {action}
-      </div>
-      {children}
+    <section>
+      <SectionHead title={title} hint={subtitle} action={action} />
+      {bare ? children : <div className="fa-card">{children}</div>}
     </section>
   );
 }

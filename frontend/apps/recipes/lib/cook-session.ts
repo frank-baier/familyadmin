@@ -7,6 +7,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
+import { pageScroller } from '@familyadmin/shared/design/scroll';
 import { getCompanions, saveCookSession } from './recipes';
 import type { Recipe } from './recipes';
 
@@ -116,7 +117,7 @@ let pendingJump: string | null = null;
 
 /** Call when leaving `fromId` (if on a recipe) for `toId` via the session bar. */
 export function startJump(toId: string, fromId?: string) {
-  if (fromId) scrollPositions.set(fromId, window.scrollY);
+  if (fromId) scrollPositions.set(fromId, pageScroller().scrollTop);
   pendingJump = toId;
 }
 
@@ -124,5 +125,5 @@ export function startJump(toId: string, fromId?: string) {
 export function finishJump(id: string) {
   if (pendingJump !== id) return;
   pendingJump = null;
-  window.scrollTo(0, scrollPositions.get(id) ?? 0);
+  pageScroller().scrollTop = scrollPositions.get(id) ?? 0;
 }

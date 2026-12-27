@@ -1,9 +1,10 @@
 'use client';
 
+import { Status } from '@familyadmin/shared/foundation/Design';
 import { useState } from 'react';
 import type { Fitness, MonthValue } from '@/lib/sport';
 import { fmt0, fmt1, MONTHS_SHORT, vo2maxClass } from '@/lib/sport';
-import { Card, INK, niceTicks, Tooltip, useWidth } from './chart-kit';
+import { Card, INK, niceTicks, Segmented, Tooltip, useWidth } from './chart-kit';
 
 const monthLabel = (m: string) => `${MONTHS_SHORT[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
 
@@ -76,7 +77,7 @@ export function Vo2maxCard({ fitness }: { fitness: Fitness }) {
           <div className="flex items-baseline gap-2 flex-wrap mb-1">
             <span className="text-4xl font-semibold text-slate-900 tabular-nums">{fmt1(fitness.vo2max)}</span>
             <span className="text-sm text-slate-500">ml/kg/min</span>
-            {cls && <span className="pill bg-stone-100 text-stone-700 ml-1">{cls} für dein Alter</span>}
+            {cls && <Status>{cls} für dein Alter</Status>}
           </div>
           {!cls && <p className="text-xs text-slate-400 mb-2">Geburtsjahr und Geschlecht in den Einstellungen ergänzen für eine Alterseinordnung.</p>}
           <TrendLine values={fitness.vo2maxTrend} format={(v) => fmt0(v)} label="VO2max-Verlauf pro Monat" />
@@ -95,14 +96,7 @@ export function EfficiencyCard({ fitness }: { fitness: Fitness }) {
     <Card title="Aerobe Effizienz"
       subtitle={mode === 'run' ? 'Meter pro Herzschlag beim Laufen — steigt, wenn dein Herz effizienter arbeitet' : 'Watt pro Herzschlag auf dem Rad'}
       action={hasRun && hasRide ? (
-        <div className="inline-flex rounded-full bg-stone-100 p-0.5 text-xs">
-          {(['run', 'ride'] as const).map((k) => (
-            <button key={k} onClick={() => setMode(k)} aria-pressed={mode === k}
-              className={`px-3 py-1 rounded-full font-medium ${mode === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
-              {k === 'run' ? 'Laufen' : 'Rad'}
-            </button>
-          ))}
-        </div>
+        <Segmented label="Sportart" value={mode} onChange={setMode} options={[{ key: 'run', label: 'Laufen' }, { key: 'ride', label: 'Rad' }]} />
       ) : undefined}>
       {values.length < 2 ? (
         <p className="text-sm text-slate-400">Braucht Aktivitäten mit Pulsdaten{mode === 'ride' ? ' und Wattmessung' : ''} aus mindestens zwei Monaten.</p>

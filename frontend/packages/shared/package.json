@@ -17,20 +17,30 @@
     "./document-shares": "./src/document-shares.ts",
     "./login-redirect": "./src/login-redirect.ts",
     "./modules": "./src/modules.ts",
-    "./nav/BottomNav": "./src/nav/BottomNav.tsx",
-    "./nav/MobileHeader": "./src/nav/MobileHeader.tsx",
     "./nav/ModuleLink": "./src/nav/ModuleLink.tsx",
-    "./nav/Sidebar": "./src/nav/Sidebar.tsx",
-    "./nav/UserMenu": "./src/nav/UserMenu.tsx",
     "./proxy": "./src/proxy.ts",
     "./use-view-mode": "./src/use-view-mode.ts",
     "./user-context": "./src/user-context.tsx",
     "./module-access": "./src/module-access.tsx",
-    "./nav/ModuleShell": "./src/nav/ModuleShell.tsx"
+    "./foundation/Design": "./src/foundation/Design.tsx",
+    "./foundation/DesignShell": "./src/foundation/DesignShell.tsx",
+    "./foundation/DesignChart": "./src/foundation/DesignChart.tsx",
+    "./foundation/DesignForm": "./src/foundation/DesignForm.tsx",
+    "./foundation/DesignFile": "./src/foundation/DesignFile.tsx",
+    "./foundation/toast": "./src/foundation/toast.ts",
+    "./design/format": "./src/design/format.tsx",
+    "./design/links": "./src/design/links.tsx",
+    "./design/module-look": "./src/design/module-look.ts",
+    "./design/Page": "./src/design/Page.tsx",
+    "./design/scroll": "./src/design/scroll.ts"
   },
   "peerDependencies": {
     "next": "16.2.1",
     "react": "19.2.4",
     "react-dom": "19.2.4"
+  },
+  "dependencies": {
+    "@internationalized/date": "3.12.4",
+    "react-aria-components": "1.23.0"
   }
 }

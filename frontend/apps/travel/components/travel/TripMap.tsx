@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { EmptyState } from '@familyadmin/shared/foundation/Design';
 import type { TransportLeg } from '@/lib/travel-transport';
 import type { TripKeyInfo } from '@/lib/travel';
 
@@ -45,13 +46,11 @@ async function geocode(query: string): Promise<[number, number] | null> {
   try {
     const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1`;
     const res = await fetch(url, { headers: { 'Accept-Language': 'en' } });
-    console.log('[TripMap] geocode HTTP status:', res.status, res.statusText);
     const text = await res.text();
-    console.log('[TripMap] geocode raw response:', text.slice(0, 200));
     const data = JSON.parse(text);
     if (data?.[0]) return [parseFloat(data[0].lat), parseFloat(data[0].lon)];
-  } catch (e) {
-    console.log('[TripMap] geocode exception:', e);
+  } catch {
+    // no position for this place, the map shows the others
   }
   return null;
 }
@@ -184,14 +183,10 @@ function TripMapInner({ legs, keyInfos, destination }: TripMapInnerProps) {
       // 2. Accommodations from keyInfos — exclude car rental, include everything else
       for (const ki of keyInfos) {
         const isAccom = !ki.label.toLowerCase().includes('mietwagen');
-
-        console.log('[TripMap] keyInfo:', ki.label, '| isAccom:', isAccom);
         if (!isAccom) continue;
 
         const mapsQuery = buildGeoQuery(ki.label, ki.value);
-        console.log('[TripMap] geocoding query:', mapsQuery);
         const geocoded = await geocode(mapsQuery);
-        console.log('[TripMap] geocoded result:', geocoded);
         if (geocoded && !cancelled) {
           stops.push({
             label: ki.label,
@@ -230,7 +225,7 @@ function TripMapInner({ legs, keyInfos, destination }: TripMapInnerProps) {
       // ── Route polyline ───────────────────────────────────────────────────
       if (unique.length > 1) {
         L.polyline(unique.map(s => s.coords), {
-          color: '#6366f1',
+          color: '#b45309',
           weight: 2.5,
           dashArray: '6,5',
           opacity: 0.7,
@@ -265,7 +260,7 @@ function TripMapInner({ legs, keyInfos, destination }: TripMapInnerProps) {
             ${infoLines ? `<br><div style="margin-top:4px;line-height:1.5">${infoLines}</div>` : ''}
             <div style="margin-top:8px">
               <a href="${mapsUrl(stop.googleMapsQuery)}" target="_blank" rel="noopener"
-                style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#4f46e5;text-decoration:none;font-weight:500">
+                style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#92400e;text-decoration:none;font-weight:500">
                 <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                   <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
                 </svg>
@@ -294,53 +289,15 @@ function TripMapInner({ legs, keyInfos, destination }: TripMapInnerProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return (
-    <div className="relative w-full" style={{ height: 420 }}>
-      {status === 'loading' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-slate-50 rounded-2xl z-10">
-          <div className="flex flex-col items-center gap-2">
-            <svg className="w-6 h-6 animate-spin text-indigo-500" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-            </svg>
-            <span className="text-xs text-slate-400">Karte wird geladen…</span>
-          </div>
-        </div>
-      )}
-      {status === 'empty' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-slate-50 rounded-2xl z-10">
-          <p className="text-sm text-slate-400">Keine Standortdaten verfügbar.</p>
-        </div>
-      )}
-      <div ref={containerRef} className="w-full h-full rounded-2xl overflow-hidden" />
-    </div>
-  );
+  if (status === 'empty') return <EmptyState icon="mapPin" text="Für diese Reise gibt es noch keine Orte auf der Karte." />;
+  return <div ref={containerRef} className="fa-map" role="region" aria-label="Karte der Reise" aria-busy={status === 'loading'} />;
 }
 
-// ─── Legend ───────────────────────────────────────────────────────────────────
-
-function MapLegend() {
-  return (
-    <div className="flex flex-wrap items-center gap-4 mt-3 px-1">
-      {([
-        { type: 'flight',        label: 'Flug' },
-        { type: 'car',           label: 'Mietwagen' },
-        { type: 'accommodation', label: 'Unterkunft' },
-      ] as const).map(({ type, label }) => (
-        <div key={type} className="flex items-center gap-1.5">
-          <span
-            className="w-3 h-3 rounded-full shrink-0"
-            style={{ background: ICON_COLOR[type] }}
-          />
-          <span className="text-xs text-slate-500">{label}</span>
-        </div>
-      ))}
-      <span className="text-xs text-slate-400 ml-auto">
-        Marker anklicken für Details
-      </span>
-    </div>
-  );
-}
+const LEGEND = [
+  { label: 'Flug', color: ICON_COLOR.flight },
+  { label: 'Mietwagen', color: ICON_COLOR.car },
+  { label: 'Unterkunft', color: ICON_COLOR.accommodation },
+];
 
 // ─── Public export (lazy-loaded by page) ─────────────────────────────────────
 
@@ -355,7 +312,9 @@ export function TripMap({ tripId, legs, keyInfos, destination }: TripMapProps) {
   return (
     <div>
       <TripMapInner tripId={tripId} legs={legs} keyInfos={keyInfos} destination={destination} />
-      <MapLegend />
+      <ul className="fa-legend" aria-label="Legende">
+        {LEGEND.map((l) => <li key={l.label}><span style={{ background: l.color }} />{l.label}</li>)}
+      </ul>
     </div>
   );
 }

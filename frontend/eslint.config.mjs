@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "**/next-env.d.ts",
+    // Copied from the app-foundation design system, kept as upstream has it
+    "packages/shared/src/foundation/**",
   ]),
   { settings: { next: { rootDir: "apps/*/" } } },
 ]);

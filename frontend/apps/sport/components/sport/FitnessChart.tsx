@@ -1,5 +1,6 @@
 'use client';
 
+import { Status } from '@familyadmin/shared/foundation/Design';
 import { useMemo, useState } from 'react';
 import type { Fitness } from '@/lib/sport';
 import { fmt0, fmtDate, FORM_STATUS_META } from '@/lib/sport';
@@ -90,9 +91,7 @@ export function FitnessChart({ fitness }: { fitness: Fitness }) {
           <p className="text-xl font-semibold text-slate-900 tabular-nums">
             {fitness.currentForm > 0 ? '+' : ''}{fmt0(fitness.currentForm)}
           </p>
-          <span className={`pill mt-1 ${status.tone === 'warning' ? 'bg-amber-50 text-amber-800' : status.tone === 'good' ? 'bg-emerald-50 text-emerald-800' : 'bg-stone-100 text-stone-700'}`}>
-            {status.tone === 'warning' ? '⚠︎' : status.tone === 'good' ? '✓' : '•'} {status.label}
-          </span>
+          <Status tone={status.tone === 'warning' ? 'warning' : status.tone === 'good' ? 'positive' : undefined}>{status.label}</Status>
         </div>
       </div>
 

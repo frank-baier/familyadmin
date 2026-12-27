@@ -1,0 +1,68 @@
+/* Toast placement (app-foundation registry module `toast`). Registry-owned: do not edit in an
+   application. Only where the region sits: the toasts' background, colour, radius, shadow, gap,
+   width and animation belong to the application. Import after shell.css, before the app's CSS. */
+@layer foundation {
+  /* A manual popover (toastRegion) at the bottom, above the nav and the footer (an action bar
+     stays tappable). --shell-nav-height already holds the home-indicator inset (the nav pads it),
+     so it is not added again; without a nav the inset alone keeps toasts clear of the home
+     indicator. The UA popover box is reset. */
+  .toast-region {
+    position: fixed;
+    inset: auto 0 max(calc(var(--shell-nav-height, 0px) + var(--shell-footer-height, 0px)), env(safe-area-inset-bottom, 0px)) 0;
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    overflow: visible;
+    background: transparent;
+    color: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+  }
+
+  .toast-region > * {
+    pointer-events: auto;
+    touch-action: none; /* a finger swipes it away (toastRegion) */
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .toast-region > :not([data-swiping]) {
+      transition: translate 0.2s ease-out;
+    }
+  }
+
+  /* While the soft keyboard is open (pwa-shell) the bottom is behind it: the top of the visible
+     area instead. */
+  html.keyboard-open .toast-region {
+    inset: calc(var(--vv-offset-top, 0px) + env(safe-area-inset-top, 0px)) 0 auto 0;
+  }
+
+  /* Inside an open dialog (a sheet: its actions sit at the bottom) and while a field in the footer
+     (a composer) has the focus (pwa-shell's AppShell sets data-footer-typing on <html>), the toasts
+     come at the top, clear of what is being done. */
+  dialog[open] > .toast-region,
+  html[data-footer-typing] .toast-region {
+    inset: calc(env(safe-area-inset-top, 0px) + var(--ds-space-8, 8px)) 0 auto 0;
+  }
+
+  /* ToastRegion's two live regions (polite, assertive): read, not seen; they stay mounted while
+     toasts come and go, so a new toast's words are a change a screen reader hears. Fixed at the
+     window's corner: they do not move when the region does (a footer that grows), so an empty
+     region shifts nothing. */
+  .toast-live {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+}

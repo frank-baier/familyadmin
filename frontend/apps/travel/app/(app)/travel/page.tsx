@@ -1,188 +1,109 @@
 'use client';
 
-/**
- * Travel list page — /travel
- * - Two sections: Upcoming (start_date >= today) and Past
- * - Grid of TripCards
- * - "Plan a Trip" button → /travel/new
- * - Empty state per section
- */
+/** Trips: current and coming ones as pictures, past ones as a list by year. */
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
-import { TripCard } from '@/components/travel/TripCard';
-import { MergeSuggestionBanner } from '@/components/travel/MergeSuggestionBanner';
+import { useRouter } from 'next/navigation';
+import { daysUntil, formatSpan, relativeDay } from '@familyadmin/shared/design/format';
+import { appLink } from '@familyadmin/shared/design/links';
+import {
+  Banner, Button, CalendarLead, EmptyState, Group, MediaTile, Row, SectionHead, Skeleton, TextAction, TileGrid, useBreakpoint,
+} from '@familyadmin/shared/foundation/Design';
+import { HeadButton, PageHead } from '@familyadmin/shared/foundation/DesignShell';
+import { MergeSuggestionCard } from '@/components/travel/MergeSuggestionCard';
+import { TripCover } from '@/components/travel/TripCover';
 import { getMergeSuggestions, getTrips } from '@/lib/travel';
 import type { MergeSuggestion, Trip } from '@/lib/travel';
 
-// ─── Skeleton ─────────────────────────────────────────────────────────────────
-
-function TripCardSkeleton() {
-  return (
-    <div className="glass rounded-3xl overflow-hidden animate-pulse">
-      <div className="aspect-[16/7] bg-slate-100" />
-      <div className="p-4 space-y-2">
-        <div className="h-4 w-2/3 bg-slate-100 rounded" />
-        <div className="h-3 w-1/2 bg-slate-50 rounded" />
-      </div>
-    </div>
-  );
+function tripLength({ startDate, endDate }: Trip): string {
+  const days = daysUntil(endDate) - daysUntil(startDate) + 1;
+  return days === 1 ? '1 Tag' : `${days} Tage`;
 }
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function isUpcoming(trip: Trip): boolean {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const start = new Date(`${trip.startDate}T00:00:00`);
-  return start >= today;
-}
-
-// ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function TravelPage() {
+  const router = useRouter();
+  const desk = !['phone', 'tablet'].includes(useBreakpoint());
   const [trips, setTrips] = useState<Trip[]>([]);
   const [suggestions, setSuggestions] = useState<MergeSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
-    load();
-  }, []);
+  useEffect(() => { load(); }, []);
 
   async function load() {
-    setLoading(true);
-    setError(null);
+    setError(false);
     try {
-      const data = await getTrips();
-      setTrips(data);
+      setTrips(await getTrips());
       // Suggestions may take a moment (country lookup for new trips); never block the list
       getMergeSuggestions().then(setSuggestions).catch((err) => console.error(err));
     } catch (err) {
-      setError('Reisen konnten nicht geladen werden. Bitte erneut versuchen.');
+      setError(true);
       console.error(err);
     } finally {
       setLoading(false);
     }
   }
 
-  const upcoming = trips.filter(isUpcoming).sort(
-    (a, b) => a.startDate.localeCompare(b.startDate),
-  );
-  const past = trips
-    .filter((t) => !isUpcoming(t))
-    .sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const ahead = trips.filter((t) => daysUntil(t.endDate) >= 0).sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const past = trips.filter((t) => daysUntil(t.endDate) < 0).sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const years = [...new Set(past.map((t) => t.startDate.slice(0, 4)))];
+  const create = () => router.push('/travel/new');
 
   return (
-    <div className="max-w-5xl mx-auto">
-      {/* Page header */}
-      <div className="flex items-start justify-between mb-8 gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Reisen</h1>
-          <p className="text-slate-500 text-sm mt-1">Familien-Reiseplaner</p>
-        </div>
+    <>
+      <PageHead title="Reisen" count={loading ? undefined : trips.length}
+        actions={desk
+          ? <Button variant="primary" icon="plus" onClick={create}>Reise planen</Button>
+          : <HeadButton label="Reise planen" icon="plus" onClick={create} />} />
+      <div className="ds-content">
+        {error && (
+          <Banner tone="negative" action={<TextAction onClick={load}>Erneut versuchen</TextAction>}>
+            Reisen konnten nicht geladen werden.
+          </Banner>
+        )}
 
-        <Link
-          href="/travel/new"
-          className="btn-primary shrink-0"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4.5v15m7.5-7.5h-15" />
-          </svg>
-          Reise planen
-        </Link>
-      </div>
+        {suggestions.map((s) => (
+          <MergeSuggestionCard key={s.trips.map((t) => t.id).join('-')} suggestion={s} onDone={load} />
+        ))}
 
-      {/* Error */}
-      {error && (
-        <div
-          role="alert"
-          className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 mb-6 flex items-center justify-between"
-        >
-          {error}
-          <button
-            onClick={load}
-            className="ml-4 text-xs font-medium text-red-700 underline hover:no-underline"
-          >
-            Erneut versuchen
-          </button>
-        </div>
-      )}
-
-      {/* Merge suggestions */}
-      {!loading && suggestions.length > 0 && (
-        <div className="space-y-3 mb-8">
-          {suggestions.map((s) => (
-            <MergeSuggestionBanner
-              key={s.trips.map((t) => t.id).join('-')}
-              suggestion={s}
-              onDone={load}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Loading skeleton */}
-      {loading && (
-        <div className="space-y-8">
-          <div>
-            <div className="h-4 w-28 bg-slate-100 rounded animate-pulse mb-4" />
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {Array.from({ length: 3 }).map((_, i) => <TripCardSkeleton key={i} />)}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Content */}
-      {!loading && (
-        <div className="space-y-10">
-          {/* Upcoming section */}
-          <section aria-label="Bevorstehende Reisen">
-            <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-widest mb-4">
-              Bevorstehend
-            </h2>
-            {upcoming.length === 0 ? (
-              <div className="text-center py-12 glass rounded-3xl">
-                <div className="w-12 h-12 bg-indigo-50 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                  <svg className="w-6 h-6 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75}
-                      d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418" />
-                  </svg>
-                </div>
-                <p className="text-sm font-semibold text-slate-700 mb-1">Keine bevorstehenden Reisen</p>
-                <p className="text-xs text-slate-500 mb-4">Zeit, das nächste Abenteuer zu planen!</p>
-                <Link
-                  href="/travel/new"
-                  className="btn-primary text-xs"
-                >
-                  Reise planen
-                </Link>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {upcoming.map((trip) => (
-                  <TripCard key={trip.id} trip={trip} />
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Past section */}
-          {past.length > 0 && (
-            <section aria-label="Vergangene Reisen">
-              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-widest mb-4">
-                Vergangene Reisen
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 opacity-80">
-                {past.map((trip) => (
-                  <TripCard key={trip.id} trip={trip} />
-                ))}
-              </div>
-            </section>
+        <section>
+          <SectionHead title="Bevorstehend" count={ahead.length || undefined} />
+          {loading ? (
+            <TileGrid label="Reisen werden geladen" className="fa-trips">
+              {[1, 2, 3].map((n) => <MediaTile key={n} ratio={16 / 9} art={null} title={<Skeleton />} subtitle={<Skeleton width="80%" />} />)}
+            </TileGrid>
+          ) : ahead.length === 0 ? (
+            <EmptyState icon="plane" title="Keine Reise geplant" text="Zeit für das nächste Abenteuer."
+              action={<Button icon="plus" onClick={create}>Reise planen</Button>} />
+          ) : (
+            <TileGrid label="Bevorstehende Reisen" className="fa-trips">
+              {ahead.map((t) => (
+                <MediaTile key={t.id} ratio={16 / 9} art={<TripCover trip={t} />} title={t.title}
+                  subtitle={`${formatSpan(t.startDate, t.endDate)} · ${tripLength(t)}`}
+                  badge={daysUntil(t.startDate) <= 0 ? 'Läuft gerade' : relativeDay(t.startDate)}
+                  href={`/travel/${t.id}`} link={appLink} />
+              ))}
+            </TileGrid>
           )}
-        </div>
-      )}
-    </div>
+        </section>
+
+        {years.map((year) => (
+          <section key={year}>
+            <SectionHead title={year} count={past.filter((t) => t.startDate.startsWith(year)).length} />
+            <Group label={`Reisen ${year}`}>
+              {past.filter((t) => t.startDate.startsWith(year)).map((t) => {
+                const start = new Date(`${t.startDate}T00:00:00`);
+                return (
+                  <Row key={t.id} title={t.title}
+                    subtitle={[t.destination, formatSpan(t.startDate, t.endDate)].filter((part) => part !== t.title)}
+                    lead={<CalendarLead month={start.toLocaleDateString('de-DE', { month: 'short' }).slice(0, 3)} day={start.getDate()} />}
+                    value={tripLength(t)} href={`/travel/${t.id}`} link={appLink} />
+                );
+              })}
+            </Group>
+          </section>
+        ))}
+      </div>
+    </>
   );
 }

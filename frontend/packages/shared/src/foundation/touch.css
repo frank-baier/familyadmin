@@ -1,0 +1,66 @@
+/* Touch ergonomics (app-foundation registry module `touch`). Registry-owned: do not edit in an
+   application; `frontend-registry check` fails on any change. Only behaviour lives here: no colour,
+   radius, font family, spacing or press feedback. Those stay application-owned.
+
+   Everything sits in the `foundation` layer. Import this file before the application's own CSS:
+   unlayered application rules (and Tailwind utilities) still win, so a component that sets a
+   smaller input font or a 32px button overrides these floors. The phone audit (`phone-audit`)
+   reports exactly those overrides.
+
+   Not a CSS rule, but part of this module: never autofocus a field on a touch device. The keyboard
+   opens, `pwa-shell` sees the visual viewport shrink, marks the document `keyboard-open` and drops
+   the nav; the page loads with half a screen. Focus a field only after the person taps something,
+   or only on `(pointer: fine)`. */
+@layer foundation {
+  /* iOS enlarges text after a rotation unless told not to; the application sets its own sizes. */
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* No grey flash on tap. Pressed states are the application's (:active). */
+  :where(a, button, input, select, textarea, summary, label, [role='button'], [role='tab'], [role='link'], [role='menuitem'], [role='option'], [tabindex]) {
+    -webkit-tap-highlight-color: transparent;
+    /* No double-tap-to-zoom delay on controls; pinch zoom stays possible. */
+    touch-action: manipulation;
+  }
+
+  @media (pointer: coarse) {
+    /* iOS zooms into a focused field under 16px and does not zoom back out. max() keeps a larger
+       application size. */
+    :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden']), select, textarea) {
+      font-size: max(16px, 1em);
+    }
+
+    /* 44px is the smallest target a finger hits reliably (Apple HIG, WCAG 2.5.5). Checkboxes and
+       radios take the finger through their label; a chip that must look smaller uses .hit-target,
+       which has no floor (its ::after takes the finger). */
+    :where(button:not(.hit-target), select:not(.hit-target), input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden'], .hit-target)) {
+      min-height: 44px;
+    }
+  }
+
+  /* A control that looks small but takes a 44px finger: an invisible ::after grows the target to at
+     least 44 x 44 around the element, centred. Percentages resolve per axis (top/bottom against
+     the height, left/right against the width), so a 20px chip gets 12px on each side and a 60px
+     wide one none sideways. The element must not use ::after for anything else; neighbours closer
+     than the extension share the overlap (the later one in the DOM wins). */
+  .hit-target {
+    position: relative;
+  }
+
+  .hit-target::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+
+  /* Opt-in for the page frame (html, body or the scroller, such as .app-shell-main): the page never
+     pans sideways. clip, not hidden, on html and body keeps position: sticky working; no sideways
+     overscroll means no rubber band and no history swipe from a diagonal flick. Content wider than
+     the screen goes in its own horizontal scroller, which still scrolls. */
+  .no-pan-x {
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+}

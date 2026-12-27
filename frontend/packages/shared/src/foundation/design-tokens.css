@@ -1,0 +1,1361 @@
+/* Design language tokens (app-foundation registry module `design`). Registry-owned: do not edit in
+   an application; `frontend-registry check` fails on any change. The contract is
+   docs/design-language.md in app-foundation.
+
+   Every look value of the design language is a variable here, and every number appears once.
+   Four levels, each reads only the levels before it:
+     0. Brand (--brand-*): the inputs an app (its brand file) or a platform (at runtime) sets. Every
+        --brand-* has a default, so a page without a brand file still renders.
+     1. Base (--ds-size-*, --ds-gray-*, --ds-night-*, --ds-hue-*, --ds-ms-*, --ds-curve-*,
+        --ds-ratio-*, --ds-raw-*): the only place with literal numbers and colours.
+     2. Semantic (--ds-space-*, --ds-radius-*, --ds-type-*, --ds-color-*, --ds-duration-*,
+        --ds-ease-*, --ds-z-*, --ds-shadow-*, --ds-glass-*): roles, read by components and apps.
+     3. Component (--ds-<component>-*): sizes of the shell and the building blocks, from level 2
+        (or level 1 where no role fits).
+   components.css and the React components read levels 2 and 3 only (a test checks that they hold
+   no literal length, duration, colour or decimal); apps read the same (scripts/design-check.mjs).
+
+   Lengths are px, not rem: the design must not change when an app's root font size differs.
+   Browser zoom scales px as well.
+
+   Light and dark: every semantic colour is light-dark(light, dark). The mode follows color-scheme:
+   light by default; dark with data-theme="dark" on <html> (what the profile module and its
+   pre-paint script profile-theme.js set when the app passes ProfileProvider `themes`) or on any
+   element (a dark preview), or with data-theme="system" while the system is dark. An app without
+   data-theme stays light. light-dark() resolves where a colour is used, so a subtree follows its
+   own color-scheme.
+
+   Layers, first to last: theme, base (Tailwind v4 declares them; empty otherwise), foundation
+   (mechanics modules), design.tokens (this file), design.brand (the app's brand file:
+   `@layer design.brand { :root { … } }`), design.a11y (system settings: more contrast, less
+   motion and transparency; they win over a brand), design.components. Tailwind's preflight in
+   `base` therefore loses against the components, and its `components, utilities` come after. The
+   app's own unlayered CSS still wins over all of them.
+
+   Presets (attributes on <html>, set in index.html or from the --brand-* words by applyBrand /
+   applyPresets; the default writes no attribute): data-ds-shape="medium" (default) | "sharp" |
+   "soft" | "round" | "rounder" (radii, F164: boxes 6 | 10 | 18 | 24 | 28); data-ds-list="flat" (default) | "grouped"; data-ds-density="compact";
+   data-ds-surface="v1" (default: white sidebar, tinted main, white boxes) | "v2" (tinted
+   sidebar, white main); data-ds-sel="tint" (default) | "bar" (a mark at the chosen entry);
+   data-ds-accent2="on" (the main action in the second accent); data-ds-elevation="raised" (a
+   faint shadow under boxes, light mode only; F164: flat | raised | medium | deep | floating);
+   data-ds-sheet="glass" (translucent sheets with a
+   blurred backdrop; the default sheet is opaque); data-ds-align="start" (the desktop content block
+   on the sidebar's edge instead of centred). They only change tokens.
+
+   A person's own choice (F164, the profile module's settings, stored per app and device and set
+   before the first paint by profile-theme.js): data-ds-shape-choice and data-ds-elevation-choice
+   on <html>, the same words as the presets. They win over the brand's preset (higher specificity),
+   so the brand keeps its default and a person can go back to it by removing the choice. */
+@layer theme, base, foundation, design.tokens, design.brand, design.a11y, design.components;
+
+@layer design.tokens {
+  /* `only`: Safari 27.3's Adaptive Dark Mode may recolour a page that is merely `light` (a canvas
+     chart would keep its light colours); `light only` opts out, light-dark() reads it as light */
+  :root, [data-theme='light'] { color-scheme: light only; }
+  [data-theme='dark'] { color-scheme: dark; }
+  @media (prefers-color-scheme: dark) {
+    [data-theme='system'] { color-scheme: dark; }
+  }
+
+  /* Brand and component overrides belong on :root: custom properties resolve var() where they are
+     declared, so a --brand-* set on a lower element would not reach the derived tokens. */
+  :root {
+    /* ================= 0. Brand: defaults. The app's brand file overrides these on :root. ================= */
+    --brand-core: #1f4fc1;            /* the app colour: logo, active tab icon, primary button, chips */
+    --brand-partner: #9aa6ff;         /* light partner with a hue shift: logo gradient, AI edge */
+    --brand-partner-end: var(--brand-partner); /* optional second partner, end of the gradient */
+    --brand-text: var(--brand-core);  /* the app colour as text: at least 4.5:1 on page, surface and soft */
+    --brand-indicator: var(--brand-core); /* optional: the app colour as a mark (underline, progress, dot), 3:1 on page and surface; a light core sets a darker one */
+    --brand-on-core: #ffffff;         /* text and glyphs on --brand-core, at least 4.5:1 */
+    --brand-logo-field: var(--brand-core);   /* the logo tile: one flat colour (no gradient) */
+    --brand-logo-ink: var(--brand-on-core);  /* the logo's glyph on its tile */
+    --brand-soft: color-mix(in oklab, var(--brand-core) 13%, #ffffff); /* optional: container tone (lens, tinted) */
+    --brand-negative: #c8102e;        /* optional: an app whose core is red sets a darker red */
+    --brand-positive: #409d44;        /* optional: the fresh green of marks (trend arrow, pill ground tint) */
+    --brand-positive-text: #17733a;   /* optional: green text and numbers, at least 4.5:1 on the box and the pill */
+    --brand-warning: var(--ds-hue-amber); /* optional: warning text and marks, 4.5:1 on page and box; an amber brand sets an orange (its accent would match) */
+    --brand-surface: #ffffff;         /* optional: boxes (groups, fields, dialogs) and the sidebar: white with a hairline */
+    --brand-page: #f2f3f6;            /* optional: the page, a light tint (L* 96); boxes at least 3.5 L* lighter */
+    /* Second accent (optional): the surface of the main action (primary button, chosen chip, the
+       main action on a tinted tile) when --brand-accent2 is on; the app colour keeps logo, links,
+       counts and marks. Default ink: Paper's black button beside its red. */
+    --brand-accent-2: var(--brand-ink);
+    --brand-on-accent-2: var(--ds-gray-0);
+    --brand-accent-2-dark: var(--brand-ink-dark);
+    --brand-on-accent-2-dark: var(--ds-gray-900);
+    /* Neutrals (optional, default the module's ramps): an app with warm greys sets these */
+    --brand-ink: var(--ds-gray-900);
+    --brand-ink-muted: var(--ds-gray-600);
+    --brand-ink-subtle: var(--ds-gray-450);
+    --brand-line: var(--ds-gray-200);
+    --brand-fill: var(--ds-gray-fill);
+    --brand-line-input: var(--ds-gray-500); /* field borders and the switch's ring: 3:1 on page and box */
+    --brand-raised: var(--ds-gray-0);  /* toast, popover, menu */
+    /* Dark counterparts: derived from the light inputs, each optional to override. */
+    --brand-core-dark: var(--brand-core);
+    --brand-on-core-dark: var(--brand-on-core);
+    --brand-indicator-dark: color-mix(in oklab, var(--brand-core-dark), #ffffff 30%); /* a step lighter than the core: 3:1 on the dark box and on a track (the fill) for a mid-dark core */
+    --brand-text-dark: color-mix(in oklab, var(--brand-core), #ffffff 45%);
+    --brand-soft-dark: color-mix(in oklab, var(--brand-core) 30%, #1c1d21);
+    --brand-negative-dark: var(--ds-hue-red-night);   /* at least 4.5:1 on --brand-raised-dark and on --brand-fill-dark over the page, also as a pill */
+    --brand-positive-dark: var(--ds-hue-green-night); /* the green of text and marks in dark; a brand with lighter dark grounds sets a lighter one (F177) */
+    --brand-warning-dark: var(--ds-hue-amber-night);
+    --brand-surface-dark: #1c1d22;    /* lighter than the page: height by lightness, at least 6 L* */
+    --brand-page-dark: #0b0c0f;
+    --brand-ink-dark: var(--ds-night-text);
+    --brand-ink-muted-dark: var(--ds-night-muted);
+    --brand-ink-subtle-dark: var(--ds-night-subtle);
+    --brand-line-dark: var(--ds-night-line);
+    --brand-fill-dark: var(--ds-night-fill);
+    --brand-line-input-dark: var(--ds-night-input); /* a brand with lighter dark grounds sets a lighter one (3:1) */
+    --brand-raised-dark: var(--ds-night-glass); /* above the surface: lighter than it */
+    /* Fonts: platform and app level. System font by default (SF on Apple, Segoe on Windows, Roboto
+       on Android); on Linux, where none of them exist, Inter if the app ships it, then Noto or
+       Liberation Sans, never the wide DejaVu that a bare sans-serif picks there. An app loads its
+       own font (@font-face in its brand file or a self-hosted package) and names it here.
+       Line heights are fixed px per size, not tied to a font. */
+    --brand-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro', 'Segoe UI Variable', 'Segoe UI', Roboto, 'Helvetica Neue', 'Inter Variable', Inter, 'Noto Sans', 'Liberation Sans', Arial, sans-serif;
+    --brand-font-display: var(--brand-font);  /* large title, sheet title, hero figures */
+    --brand-font-numeric: var(--brand-font);  /* amounts and figures (always tabular) */
+    --brand-font-adjust: none;                /* font-size-adjust for a font with a small x-height */
+    --brand-tracking: var(--ds-tracking-body); /* letter spacing of text: tight for SF and Inter, 0 for a face drawn with its own spacing (Manrope) */
+    --brand-logo-radius: min(22%, 10px);
+    /* Data series (charts, legends, category marks): a brand may move a slot that sits too close to
+       its own colour (Finance's blue against series 1); -text is the slot as text on page and box. */
+    --brand-data-1: var(--ds-hue-data-1); --brand-data-1-text: var(--ds-hue-data-1-text);
+    --brand-data-2: var(--ds-hue-data-2); --brand-data-2-text: var(--ds-hue-data-2-text);
+    --brand-data-3: var(--ds-hue-data-3); --brand-data-3-text: var(--ds-hue-data-3-text);
+    --brand-data-4: var(--ds-hue-data-4); --brand-data-4-text: var(--ds-hue-data-4-text);
+    --brand-data-5: var(--ds-hue-data-5); --brand-data-5-text: var(--ds-hue-data-5-text);
+    --brand-data-6: var(--ds-hue-data-6); --brand-data-6-text: var(--ds-hue-data-6-text);
+    --brand-data-7: var(--ds-hue-data-7); --brand-data-7-text: var(--ds-hue-data-7-text);
+    --brand-data-8: var(--ds-hue-data-8); --brand-data-8-text: var(--ds-hue-data-8-text);
+    /* Data by meaning (money in, money out, a stock, a debt or rest): fixed to their hue, so moving
+       a slot never turns income orange; a brand may move them too */
+    --brand-data-positive: var(--ds-hue-data-2); --brand-data-positive-text: var(--ds-hue-data-2-text);
+    --brand-data-negative: var(--ds-hue-data-3); --brand-data-negative-text: var(--ds-hue-data-3-text);
+    --brand-data-neutral: var(--ds-hue-data-1); --brand-data-neutral-text: var(--ds-hue-data-1-text);
+    --brand-data-muted: var(--ds-hue-data-8); --brand-data-muted-text: var(--ds-hue-data-8-text);
+    --brand-tabbar-style: docked;     /* the tab bar: docked (opaque, full width; the standard) or capsule (floating glass, an option no lab brand uses) */
+    /* Presets, read by applyBrand (a platform) and written as data-ds-* on <html>; an app writes the
+       attributes in index.html. Words only. */
+    --brand-shape: medium;            /* medium (boxes 10, controls 8) | sharp (6/4) | soft (18/12) | round (24/14) | rounder (28/16) */
+    --brand-surfaces: v1;             /* v1 (white sidebar, tinted main) | v2 (tinted sidebar, white main) */
+    --brand-sel: tint;                /* the chosen entry: tint (a soft brand tone) | bar (plus a mark at its start) */
+    --brand-accent2: off;             /* off | on: the main action in --brand-accent-2 */
+    --brand-elevation: flat;          /* the shadow under boxes (light mode; dark keeps the line): flat (the line only) | raised (quiet) | medium | deep | floating (no line, a cool grey) */
+    --brand-sheet: solid;             /* solid (opaque sheet, no blur; the standard) | glass (translucent, blurred backdrop) */
+    --brand-list: flat;               /* flat (white box, hairline ring) | grouped (no ring, more air) */
+    --brand-density: regular;         /* regular | compact */
+    --brand-head: outside;            /* section heads beside the sidebar: outside the box (iOS) | inside the box (a panel head) */
+    --brand-nav: side;                /* navigation beside the sidebar breakpoint: side (sidebar) | top (a bar over the content) */
+    --brand-content-max: var(--ds-size-1440); /* the content block beside the sidebar, main and side column together (Omni 1376) */
+    --brand-content-align: center;    /* the block in the room beside the sidebar: center (equal room left and right) | start (on the sidebar's edge) */
+    --brand-chip: regular;            /* the icon chip of rows: regular (28) | large (40, stands at the top of a two-line row); data-ds-chip */
+
+    /* ================= 1. Base: the only literal values ================= */
+    /* Length scale (px). The name is the value; nothing else in the module writes a length. Every
+       whole px from 0 to 64 and every 4 px to 128, so an app's own artwork (a week strip, a
+       chart) reads a step instead of snapping or a calc(); spacing reads --ds-space-* (the 4 px grid). */
+    --ds-size-0: 0px;
+    --ds-size-0_5: 0.5px;
+    --ds-size-1: 1px;
+    --ds-size-1_25: 1.25px;
+    --ds-size-1_5: 1.5px;
+    --ds-size-2: 2px;
+    --ds-size-3: 3px;
+    --ds-size-4: 4px;
+    --ds-size-5: 5px;
+    --ds-size-6: 6px;
+    --ds-size-7: 7px;
+    --ds-size-8: 8px;
+    --ds-size-9: 9px;
+    --ds-size-10: 10px;
+    --ds-size-11: 11px;
+    --ds-size-12: 12px;
+    --ds-size-13: 13px;
+    --ds-size-14: 14px;
+    --ds-size-15: 15px;
+    --ds-size-16: 16px;
+    --ds-size-17: 17px;
+    --ds-size-18: 18px;
+    --ds-size-19: 19px;
+    --ds-size-20: 20px;
+    --ds-size-21: 21px;
+    --ds-size-22: 22px;
+    --ds-size-23: 23px;
+    --ds-size-24: 24px;
+    --ds-size-25: 25px;
+    --ds-size-26: 26px;
+    --ds-size-27: 27px;
+    --ds-size-28: 28px;
+    --ds-size-29: 29px;
+    --ds-size-30: 30px;
+    --ds-size-31: 31px;
+    --ds-size-32: 32px;
+    --ds-size-33: 33px;
+    --ds-size-34: 34px;
+    --ds-size-35: 35px;
+    --ds-size-36: 36px;
+    --ds-size-37: 37px;
+    --ds-size-38: 38px;
+    --ds-size-39: 39px;
+    --ds-size-40: 40px;
+    --ds-size-41: 41px;
+    --ds-size-42: 42px;
+    --ds-size-43: 43px;
+    --ds-size-44: 44px;
+    --ds-size-45: 45px;
+    --ds-size-46: 46px;
+    --ds-size-47: 47px;
+    --ds-size-48: 48px;
+    --ds-size-49: 49px;
+    --ds-size-50: 50px;
+    --ds-size-51: 51px;
+    --ds-size-52: 52px;
+    --ds-size-53: 53px;
+    --ds-size-54: 54px;
+    --ds-size-55: 55px;
+    --ds-size-56: 56px;
+    --ds-size-57: 57px;
+    --ds-size-58: 58px;
+    --ds-size-59: 59px;
+    --ds-size-60: 60px;
+    --ds-size-61: 61px;
+    --ds-size-62: 62px;
+    --ds-size-63: 63px;
+    --ds-size-64: 64px;
+    --ds-size-68: 68px;
+    --ds-size-72: 72px;
+    --ds-size-76: 76px;
+    --ds-size-80: 80px;
+    --ds-size-84: 84px;
+    --ds-size-88: 88px;
+    --ds-size-92: 92px;
+    --ds-size-96: 96px;
+    --ds-size-100: 100px;
+    --ds-size-104: 104px;
+    --ds-size-108: 108px;
+    --ds-size-112: 112px;
+    --ds-size-116: 116px;
+    --ds-size-120: 120px;
+    --ds-size-124: 124px;
+    --ds-size-128: 128px;
+    --ds-size-144: 144px;
+    --ds-size-180: 180px;
+    --ds-size-200: 200px;
+    --ds-size-220: 220px;
+    --ds-size-240: 240px;
+    --ds-size-248: 248px;
+    --ds-size-256: 256px;
+    --ds-size-320: 320px;
+    --ds-size-360: 360px;
+    --ds-size-372: 372px;
+    --ds-size-380: 380px;
+    --ds-size-420: 420px;
+    --ds-size-440: 440px;
+    --ds-size-480: 480px;
+    --ds-size-520: 520px;
+    --ds-size-560: 560px;
+    --ds-size-640: 640px;
+    --ds-size-720: 720px;
+    --ds-size-760: 760px;
+    --ds-size-1080: 1080px;
+    --ds-size-1200: 1200px;
+    --ds-size-1360: 1360px;
+    --ds-size-1376: 1376px;
+    --ds-size-1440: 1440px;
+    --ds-size-1600: 1600px;
+    --ds-size-1760: 1760px;
+    --ds-size-full: 999px; /* the pill radius, not a width: a full width is 100% */
+    --ds-size-viewport: 100vw;
+
+    /* Neutrals: light ramp (gray) and dark ramp (night) */
+    --ds-gray-0: #ffffff;
+    --ds-gray-25: #fafafc;
+    --ds-gray-50: #f9fafb;
+    --ds-gray-200: #e3e5e9;
+    --ds-gray-450: #80868f;
+    --ds-gray-500: #7c828b;
+    --ds-gray-600: #555b65;
+    --ds-gray-750: #3c3c43;
+    --ds-gray-850: #1d1d1f;
+    --ds-gray-900: #121418;
+    --ds-gray-1000: #000000;
+    --ds-gray-fill: rgb(118 118 128 / 0.12);
+    --ds-gray-handle: rgb(60 60 67 / 0.3);
+    --ds-night-1000: var(--ds-gray-0);
+    --ds-night-text: #f2f3f5;
+    --ds-night-muted: #a7adb6;
+    --ds-night-subtle: #858b94;
+    --ds-night-input: #6f757e;
+    --ds-night-line: #36383f;   /* the separator: lighter than the fill (OKLCH L 34.1 over 32.7), the box edge a step above it */
+    --ds-night-chrome: #16181d;
+    --ds-night-glass: #23252b;
+    --ds-night-ink: #f5f5f7;
+    --ds-night-ink-2: #d1d1d6;
+    --ds-night-fill: rgb(118 118 128 / 0.26);
+    --ds-night-handle: rgb(235 235 245 / 0.3);
+    /* Hues (status) */
+    --ds-hue-red: #c8102e;
+    /* The night red as Apple's accessible one (#ff6961, not systemRed #ff453a): red text and a red
+       trend pill hold 4.5:1 on a raised layer (toast, popover, menu) and a fill in dark too (F177) */
+    --ds-hue-red-night: #ff6961;
+    --ds-hue-green: #17733a;
+    --ds-hue-green-night: #4cc76b;
+    --ds-hue-green-mark: #1a7f37;
+    /* Fills under white text in dark: a step lighter than the day fill, so the fill still holds 3:1
+       against the dark box while white on it keeps 4.5:1 */
+    --ds-hue-red-fill-night: #d01a33;
+    --ds-hue-green-fill-night: #1a7a3e;
+    --ds-hue-amber: #8a5c00;
+    --ds-hue-amber-night: #f0b43c;
+    /* Opacity steps for tints */
+    --ds-alpha-4: 4%;
+    --ds-alpha-6: 6%;
+    --ds-alpha-8: 8%;
+    --ds-alpha-10: 10%;
+    --ds-alpha-12: 12%;
+    --ds-alpha-13: 13%;
+    --ds-alpha-16: 16%;
+    --ds-alpha-20: 20%;
+    --ds-alpha-24: 24%;
+    --ds-alpha-30: 30%;
+    --ds-alpha-40: 40%;
+    --ds-alpha-50: 50%;
+    --ds-alpha-55: 55%;
+    --ds-alpha-60: 60%;
+    --ds-alpha-70: 70%;
+    --ds-alpha-72: 72%;
+    --ds-alpha-80: 80%;
+    --ds-alpha-84: 84%;
+    --ds-alpha-86: 86%;
+    --ds-alpha-92: 92%;
+    --ds-alpha-94: 94%;
+    --ds-alpha-97: 97%;
+    --ds-alpha-100: 100%;
+
+    /* Data colours (categories, people, charts): fill (a white glyph at 3:1 or more; white text
+       only on the shaded fill, --ds-fill-text-shade, 4.5:1) and text tone (4.5:1 on the box and on
+       every lab page tone down to Omni's #f3efe7); the dark text tone is derived */
+    --ds-hue-data-1: #2a80e2; --ds-hue-data-1-text: #0a6acc;
+    --ds-hue-data-2: #25984d; --ds-hue-data-2-text: #007c35;
+    --ds-hue-data-3: #cb5a00; --ds-hue-data-3-text: #b34c00;
+    --ds-hue-data-4: #d63f71; --ds-hue-data-4-text: #c62e64;
+    --ds-hue-data-5: #8460d2; --ds-hue-data-5-text: #7955c7;
+    --ds-hue-data-6: #00999f; --ds-hue-data-6-text: #00777c;
+    --ds-hue-data-7: #a28137; --ds-hue-data-7-text: #866718;
+    --ds-hue-data-8: #667383; --ds-hue-data-8-text: #606c7d;
+
+    /* Durations (ms) and curves */
+    --ds-ms-1: 1ms;
+    --ds-ms-60: 60ms;
+    --ds-ms-120: 120ms;
+    --ds-ms-140: 140ms;
+    --ds-ms-150: 150ms;
+    --ds-ms-160: 160ms;
+    --ds-ms-210: 210ms;
+    --ds-ms-220: 220ms;
+    --ds-ms-300: 300ms;
+    --ds-ms-500: 500ms;
+    --ds-ms-520: 520ms;
+    --ds-ms-600: 600ms;
+    --ds-ms-800: 800ms;
+    --ds-ms-3200: 3200ms;
+    --ds-curve-standard: cubic-bezier(0.32, 0.72, 0, 1);
+    --ds-curve-exit: cubic-bezier(0.4, 0, 1, 1);
+    --ds-curve-press: cubic-bezier(0.16, 1, 0.3, 1);
+    /* Springs as cubic-bezier(), fitted to the sampled curves (largest gap 1.4 / 1.9 / 2.6 %):
+       spatial (no bounce), effects, lens (slight overshoot). Not linear(): Safari runs a transform
+       with linear() on the main thread (WebKit, 2026-12-17), so it stutters while React renders. */
+    --ds-curve-spring-spatial: cubic-bezier(0.24, 0.14, 0.21, 1);
+    --ds-curve-spring-effects: cubic-bezier(0.28, 0.39, 0.06, 1);
+    --ds-curve-spring-lens: cubic-bezier(0.42, 1.62, 0.09, 0.86);
+
+    /* Numbers without a unit */
+    --ds-ratio-press: 0.97;
+    --ds-ratio-tap: 1.08;
+    --ds-ratio-chip-press: 0.96;
+    --ds-ratio-disabled: 0.45;
+    --ds-ratio-count: 0.78;
+    --ds-ratio-icon-fill: 0.32;
+    --ds-ratio-glyph: 0.56;
+    --ds-ratio-logo: 0.64;
+    --ds-ratio-appicon: 22.5%;    /* an app icon's corner per edge (App Store tiles) */
+    --ds-ratio-logo-glyph: 0.61;
+    --ds-ratio-look: 0.6;         /* a look step's picture: a real box at 60 % (F164) */
+    --ds-ratio-initials: 0.38;
+    --ds-ratio-unit: 0.65;
+    --ds-ratio-unit-gap: 0.25em;
+    --ds-ratio-sweep: 1.5;
+    --ds-ratio-text: 1;
+    --ds-ratio-text-large: 1.1875; /* text size +2 steps: 19 instead of 16 */
+    --ds-stroke-light: 1.5;
+    --ds-stroke-thin: 1.6;
+    --ds-stroke-regular: 1.75;
+    --ds-stroke-medium: 2;
+    --ds-stroke-firm: 2.2;
+    --ds-stroke-active: 2.25;
+    --ds-stroke-bold: 2.6;
+    --ds-stroke-heavy: 3;
+    --ds-tracking-tight: -0.03em;
+    --ds-tracking-title: -0.022em;
+    --ds-tracking-head: -0.015em;
+    --ds-tracking-body: -0.011em;
+    --ds-tracking-label: -0.01em;
+    --ds-tracking-none: 0em;
+    --ds-leading-tight: 1.17;
+    --ds-leading-snug: 1.2;
+    --ds-leading-none: 1;
+    --ds-rotate-quarter: 90deg;
+    --ds-rotate-half: 180deg;
+    --ds-rotate-back: -90deg;
+    --ds-rotate-full: 360deg;
+
+    /* Raw shadows, glass and gradients (light, dark) */
+    --ds-raw-shadow-float: 0 10px 24px -10px light-dark(rgb(0 0 0 / 0.32), rgb(0 0 0 / 0.6));
+    --ds-raw-shadow-md: 0 4px 12px light-dark(rgb(16 24 40 / 0.08), rgb(0 0 0 / 0.4)), 0 1px 2px light-dark(rgb(16 24 40 / 0.04), rgb(0 0 0 / 0.3));
+    --ds-raw-shadow-box: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), transparent), 0 1px 1px light-dark(rgb(0 0 0 / 0.04), transparent);
+    --ds-raw-shadow-none: 0 0 0 0 transparent;
+    /* The box edge in dark: the separator a step lighter, so the ladder stays ordered (page < box < fill <
+       separator < box edge < field border); 12 % white over the page sat below fill and separator */
+    --ds-raw-line-box-dark: color-mix(in oklab, var(--brand-line-dark), #ffffff 3%);
+    --ds-raw-line-box: light-dark(rgb(0 0 0 / 0.12), var(--ds-raw-line-box-dark));
+    --ds-raw-line-box-night: light-dark(transparent, var(--ds-raw-line-box-dark)); /* the box line in dark mode only: an elevated box in light mode has its own hairline */
+    /* The elevation steps under a box (F164; variants in the owner's round "finance-rundung"): light mode
+       only, a box in dark mode keeps its line (no dark clouds). quiet: a 0.5 hairline and a soft drop
+       (variant A); medium: between; deep: a long drop (variant B) with the hairline; floating: the long
+       drop in a cool grey without a line. */
+    --ds-raw-shadow-quiet: 0 0 0 0.5px light-dark(rgb(15 23 42 / 0.06), transparent), 0 1px 2px light-dark(rgb(15 23 42 / 0.05), transparent), 0 10px 24px -10px light-dark(rgb(15 23 42 / 0.16), transparent);
+    --ds-raw-shadow-medium: 0 0 0 0.5px light-dark(rgb(15 23 42 / 0.06), transparent), 0 1px 2px light-dark(rgb(15 23 42 / 0.05), transparent), 0 4px 10px -4px light-dark(rgb(15 23 42 / 0.07), transparent), 0 16px 34px -14px light-dark(rgb(15 23 42 / 0.2), transparent);
+    --ds-raw-shadow-deep: 0 0 0 0.5px light-dark(rgb(15 23 42 / 0.06), transparent), 0 1px 2px light-dark(rgb(15 23 42 / 0.04), transparent), 0 6px 14px -4px light-dark(rgb(15 23 42 / 0.08), transparent), 0 26px 50px -18px light-dark(rgb(15 23 42 / 0.26), transparent);
+    --ds-raw-shadow-floating: 0 1px 3px light-dark(rgb(40 52 110 / 0.08), transparent), 0 8px 18px -6px light-dark(rgb(40 52 110 / 0.1), transparent), 0 28px 54px -18px light-dark(rgb(40 52 110 / 0.3), transparent);
+    --ds-raw-line-logo: light-dark(rgb(40 60 100 / 0.2), rgb(200 215 240 / 0.2)); /* a cool blue-grey, not ink (owner 2026-12-08, F149) */
+    --ds-raw-shadow-switch: 0 2px 4px rgb(0 0 0 / 0.16), 0 0 0 0.5px rgb(0 0 0 / 0.08);
+    --ds-raw-shadow-thumb: 0 1px 2px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.4)), 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08));
+    --ds-raw-shadow-sheet: 0 12px 28px -12px light-dark(rgb(0 0 0 / 0.32), rgb(0 0 0 / 0.7)), 0 2px 6px -2px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.4));
+    --ds-raw-glass-edge: inset 0 1px 0 0 light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.16)), inset 0 -1px 0 0 light-dark(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.05)), inset 0 0 0 0.5px light-dark(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.1)), 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.6));
+    --ds-raw-glass-sheen: inset 0 40px 40px -40px light-dark(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.08));
+    --ds-raw-glass-rim: linear-gradient(to bottom, light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.22)), transparent 35%) border-box,
+      linear-gradient(140deg, light-dark(rgb(255 255 255 / 1), rgb(255 255 255 / 0.3)), light-dark(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.12)) 18%, light-dark(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.03)) 40%, transparent 58%, light-dark(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.08)) 84%, light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.2))) border-box,
+      linear-gradient(light-dark(rgb(0 0 0 / 0.13), rgb(0 0 0 / 0.5)), light-dark(rgb(0 0 0 / 0.13), rgb(0 0 0 / 0.5))) border-box;
+    --ds-raw-lens-edge: inset 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.1));
+    --ds-raw-glass-filter: blur(8px) brightness(1.04);           /* small radius, no saturate: cheaper per scroll frame (perf report 7) */
+    --ds-raw-glass-filter-sheet: blur(12px) brightness(1.04);
+    --ds-raw-band-fade: linear-gradient(black calc(100% - 10px), rgb(0 0 0 / 0.6));
+    --ds-raw-logo-angle: 160deg;
+
+    /* ================= 2. Semantic ================= */
+    /* Spacing (4 grid; 2 and 6 only for icon-to-text gaps) */
+    --ds-space-0: var(--ds-size-0);
+    --ds-space-2: var(--ds-size-2);
+    --ds-space-4: var(--ds-size-4);
+    --ds-space-6: var(--ds-size-6);
+    --ds-space-8: var(--ds-size-8);
+    --ds-space-12: var(--ds-size-12);
+    --ds-space-16: var(--ds-size-16);
+    --ds-space-20: var(--ds-size-20);
+    --ds-space-24: var(--ds-size-24);
+    --ds-space-32: var(--ds-size-32);
+    --ds-space-40: var(--ds-size-40);
+    --ds-space-48: var(--ds-size-48);
+    --ds-page-margin: var(--ds-space-20);
+    --ds-target: var(--ds-size-44);         /* the smallest touch target; 36 with a mouse */
+    /* Control heights (one per level, so the controls of a page line up): lg for search, field,
+       segment, tabs and buttons (page head, top bar, detail head, and every button beside the
+       sidebar); sm for chips' compact kin, buttons in a section head or a row, the inline segment;
+       xl only for the phone's action foot. Mouse: 36 / 28 / 36 (below). */
+    --ds-control-xl: var(--ds-size-50);
+    --ds-control-lg: var(--ds-size-44);
+    --ds-control-sm: var(--ds-size-36);
+    --ds-text-inset: var(--ds-space-8);     /* text at least this far from a visible box edge */
+
+    /* Borders */
+    --ds-border-hair: var(--ds-size-0_5);   /* one device pixel on 2x; a third on 3x (below) */
+    --ds-border-1: var(--ds-size-1);
+    --ds-border-mark: var(--ds-size-1_5);
+    --ds-border-2: var(--ds-size-2);
+    --ds-border-box: var(--ds-size-1);      /* the line round a box and the sidebar: one CSS px, clearer than a hairline */
+    --ds-border-logo: var(--ds-size-1_25);  /* the ring round a light logo tile (the App Store's, F149) */
+
+    /* Radii, preset "medium" (default): 10 boxes (groups, panels, tables, dialogs); 8 buttons,
+       fields, chips, segment track and leads (calendar sheet, icon chip); 6 tags; the hover and
+       chosen surface concentric (box minus the inset 6). Below: "sharp" 6 / 4 / 4, "soft" 18 / 12 /
+       8, "round" 24 / 14 / 10, "rounder" 28 / 16 / 12 (F164). 46 only the floating
+       sheet (concentric with the display); full only for capsule, badge and switch; round for faces. */
+    --ds-radius-0: var(--ds-size-0);
+    --ds-radius-tag: var(--ds-size-6);
+    --ds-radius-control: var(--ds-size-8);
+    --ds-radius-field: var(--ds-size-8);
+    --ds-radius-segment: var(--ds-size-8);
+    --ds-radius-surface: var(--ds-size-10);
+    --ds-radius-lead: var(--ds-size-8);
+    --ds-radius-max: var(--ds-size-10);
+    --ds-radius-hover: var(--ds-size-4);      /* concentric in the box: surface radius minus the hover inset (6) */
+    --ds-radius-sheet: var(--ds-size-46);
+    --ds-radius-full: var(--ds-size-full);
+    --ds-radius-round: 50%;
+
+    /* Type: 34 · 22 · 17 · 16 · 14; 12 only for tab labels and badges. At most four sizes in a view. */
+    --ds-font: var(--brand-font);
+    --ds-font-display: var(--brand-font-display);
+    --ds-font-numeric: var(--brand-font-numeric);
+    --ds-font-adjust: var(--brand-font-adjust);
+    --ds-font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+    --ds-text-word-space: 0em; /* room between words on top of the face's own: a face with a narrow space sets it (Manrope 0.06em) */
+    --ds-text-tracking: var(--brand-tracking); /* body text, fields, buttons */
+    /* Type scales with --ds-text-scale (1; a text-size setting sets data-text-size="large" on <html>
+       or its own factor), independent of the root font size: lengths stay px. */
+    --ds-text-scale: var(--ds-ratio-text);
+    --ds-type-34: calc(var(--ds-size-34) * var(--ds-text-scale));
+    --ds-type-28: calc(var(--ds-size-28) * var(--ds-text-scale));
+    --ds-type-22: calc(var(--ds-size-22) * var(--ds-text-scale));
+    --ds-type-17: calc(var(--ds-size-17) * var(--ds-text-scale));
+    --ds-type-16: calc(var(--ds-size-16) * var(--ds-text-scale));
+    --ds-type-15: calc(var(--ds-size-15) * var(--ds-text-scale));
+    --ds-type-14: calc(var(--ds-size-14) * var(--ds-text-scale));
+    --ds-type-12: calc(var(--ds-size-12) * var(--ds-text-scale));
+    --ds-leading-34: calc(var(--ds-size-41) * var(--ds-text-scale));
+    --ds-leading-28: calc(var(--ds-size-34) * var(--ds-text-scale));
+    --ds-leading-22: calc(var(--ds-size-28) * var(--ds-text-scale));
+    --ds-leading-17: calc(var(--ds-size-22) * var(--ds-text-scale));
+    --ds-leading-16: calc(var(--ds-size-22) * var(--ds-text-scale));
+    --ds-leading-14: calc(var(--ds-size-20) * var(--ds-text-scale));
+    --ds-leading-12: calc(var(--ds-size-16) * var(--ds-text-scale));
+    --ds-leading-prose: var(--ds-size-26);
+    --ds-weight-regular: 400;
+    --ds-weight-medium: 500;
+    --ds-weight-semibold: 600;
+    --ds-weight-bold: 700;
+
+    /* Colours: backgrounds */
+    --ds-color-bg-page: light-dark(var(--brand-page), var(--brand-page-dark));
+    --ds-color-bg-surface: light-dark(var(--brand-surface), var(--brand-surface-dark));
+    --ds-color-bg-chrome: light-dark(var(--ds-gray-50), var(--ds-night-chrome));
+    /* The page tone, also where --ds-color-bg-page is redefined (surface v2 makes the main white):
+       the sidebar in v2 and a box inside a box */
+    --ds-color-bg-tint: light-dark(var(--brand-page), var(--brand-page-dark));
+    --ds-color-bg-nested: var(--ds-color-bg-tint);
+    --ds-color-bg-fill: light-dark(var(--brand-fill), var(--brand-fill-dark));
+    /* Three clearly separate states: hover 4 / 6 % (neutral, the weakest), pressed 12 / 16 %
+       (neutral), selected a soft brand tone without a ring (the ring belongs to keyboard focus) */
+    --ds-color-bg-hover: light-dark(color-mix(in srgb, var(--ds-gray-1000) var(--ds-alpha-4), transparent), color-mix(in srgb, var(--ds-night-1000) var(--ds-alpha-6), transparent));
+    --ds-color-bg-pressed: light-dark(color-mix(in srgb, var(--ds-gray-1000) var(--ds-alpha-12), transparent), color-mix(in srgb, var(--ds-night-1000) var(--ds-alpha-16), transparent));
+    --ds-color-bg-selected: light-dark(color-mix(in oklab, var(--brand-soft) var(--ds-alpha-70), var(--brand-surface)), color-mix(in oklab, var(--brand-soft-dark) var(--ds-alpha-70), var(--brand-surface-dark)));
+    --ds-color-bg-thumb: light-dark(var(--ds-gray-0), color-mix(in srgb, var(--ds-night-1000) var(--ds-alpha-24), transparent)); /* segment thumb on the fill */
+    --ds-color-bg-skeleton: light-dark(color-mix(in srgb, var(--ds-gray-1000) var(--ds-alpha-6), transparent), color-mix(in srgb, var(--ds-night-1000) var(--ds-alpha-8), transparent));
+    --ds-color-bg-white: var(--ds-gray-0);       /* stays white in dark: switch knob, logo slot */
+    --ds-color-bg-raised: light-dark(var(--brand-raised), var(--brand-raised-dark)); /* toast, popover, menu */
+    --ds-color-scrim: light-dark(color-mix(in srgb, var(--ds-gray-1000) var(--ds-alpha-20), transparent), color-mix(in srgb, var(--ds-gray-1000) var(--ds-alpha-50), transparent));
+    --ds-color-scrim-strong: color-mix(in srgb, var(--ds-gray-1000) var(--ds-alpha-80), transparent); /* behind a picture shown large (Lightbox), light and dark */
+    /* text */
+    --ds-color-text: light-dark(var(--brand-ink), var(--brand-ink-dark));
+    --ds-color-text-muted: light-dark(var(--brand-ink-muted), var(--brand-ink-muted-dark));
+    --ds-color-text-subtle: light-dark(var(--brand-ink-subtle), var(--brand-ink-subtle-dark)); /* not for words (3:1 only): icons, chevrons, decorations */
+    --ds-color-text-accent: light-dark(var(--brand-text), var(--brand-text-dark));
+    --ds-color-text-link: var(--ds-color-text-accent);
+    --ds-color-text-positive: light-dark(var(--brand-positive-text), var(--brand-positive-dark));
+    --ds-color-text-negative: var(--ds-color-negative);
+    --ds-color-text-warning: light-dark(var(--brand-warning), var(--brand-warning-dark));
+    --ds-color-text-on-accent: light-dark(var(--brand-on-core), var(--brand-on-core-dark));
+    --ds-color-text-on-strong: light-dark(var(--ds-gray-0), var(--ds-gray-900));
+    --ds-color-text-on-color: var(--ds-gray-0);   /* glyphs on data and badge fills, both modes */
+    --ds-color-text-on-white: var(--ds-gray-900); /* a glyph on a slot that stays white in dark (logo) */
+    /* lines */
+    --ds-color-line: light-dark(var(--brand-line), var(--brand-line-dark));
+    --ds-color-line-logo: var(--ds-raw-line-logo); /* the ring round a light logo tile: cool blue-grey at 20 % */
+    --ds-color-line-box: var(--ds-raw-line-box);   /* the hairline round a box (12 % ink): clearer than a separator */
+    --ds-color-line-tint: color-mix(in srgb, var(--ds-color-indicator) var(--ds-alpha-24), transparent); /* a tinted tile's edge */
+    --ds-color-line-input: light-dark(var(--brand-line-input), var(--brand-line-input-dark));
+    --ds-color-line-mark: light-dark(color-mix(in srgb, var(--ds-gray-1000) var(--ds-alpha-8), transparent), color-mix(in srgb, var(--ds-night-1000) var(--ds-alpha-10), transparent));
+    --ds-color-handle: light-dark(var(--ds-gray-handle), var(--ds-night-handle));
+    /* status (the same in every app) */
+    --ds-color-positive: light-dark(var(--brand-positive-text), var(--brand-positive-dark));
+    --ds-color-positive-mark: light-dark(var(--brand-positive), var(--brand-positive-dark));
+    /* Pill grounds of a trend or status: the mark colour faint on the box (text stays the dark variant) */
+    --ds-color-positive-soft: color-mix(in srgb, var(--ds-color-positive-mark) var(--ds-alpha-12), transparent);
+    --ds-color-negative-mark: var(--ds-color-negative);
+    --ds-color-negative: light-dark(var(--brand-negative), var(--brand-negative-dark));
+    --ds-color-negative-soft: color-mix(in srgb, var(--ds-color-negative) var(--ds-alpha-10), transparent);
+    --ds-color-warning: var(--ds-color-text-warning);
+    /* Fills under white text: white holds 4.5:1 on them in both modes (the light night hues would
+       fail), and the fill holds 3:1 against the box in both modes */
+    --ds-color-negative-strong: light-dark(var(--ds-hue-red), var(--ds-hue-red-fill-night));
+    --ds-color-positive-strong: light-dark(var(--ds-hue-green), var(--ds-hue-green-fill-night));
+    --ds-color-badge: var(--ds-color-negative-strong);
+    --ds-color-strong: var(--ds-color-text);   /* money confirmations: ink, never the app colour */
+    --ds-color-focus: var(--ds-color-text-accent);
+    /* accent, all from the brand */
+    --ds-color-accent: light-dark(var(--brand-core), var(--brand-core-dark));
+    --ds-color-indicator: light-dark(var(--brand-indicator), var(--brand-indicator-dark));
+    /* Hover darkens in both modes: the text on the accent keeps its contrast (towards white in dark,
+       white text on a lighter blue fell to 3.99:1) */
+    --ds-color-accent-hover: color-mix(in oklab, var(--ds-color-accent) var(--ds-alpha-92), var(--ds-gray-1000));
+    /* The main action's surface: the app colour, or the second accent (data-ds-accent2="on") */
+    --ds-color-primary: var(--ds-color-accent);
+    --ds-color-text-on-primary: var(--ds-color-text-on-accent);
+    --ds-color-primary-hover: color-mix(in oklab, var(--ds-color-primary) var(--ds-alpha-92), var(--ds-gray-1000));
+    --ds-color-accent-strong: light-dark(color-mix(in oklab, var(--brand-text) var(--ds-alpha-55), var(--ds-gray-1000)), var(--brand-text-dark));
+    --ds-color-accent-soft: light-dark(var(--brand-soft), var(--brand-soft-dark));
+    --ds-color-accent-wash: light-dark(color-mix(in oklab, var(--brand-soft) var(--ds-alpha-55), var(--ds-gray-0)), color-mix(in oklab, var(--brand-soft-dark) var(--ds-alpha-55), var(--brand-surface-dark)));
+    --ds-color-energy-core: var(--brand-core);
+    --ds-color-energy-1: var(--brand-partner);
+    --ds-color-energy-2: var(--brand-partner-end);
+    /* data: an app whose core sits near a slot overrides that slot in its brand file */
+    --ds-color-data-1: var(--brand-data-1); --ds-color-data-1-text: light-dark(var(--brand-data-1-text), color-mix(in oklab, var(--brand-data-1), var(--ds-night-1000) var(--ds-alpha-30))); --ds-color-data-1-on: var(--ds-color-text-on-color);
+    --ds-color-data-2: var(--brand-data-2); --ds-color-data-2-text: light-dark(var(--brand-data-2-text), color-mix(in oklab, var(--brand-data-2), var(--ds-night-1000) var(--ds-alpha-30))); --ds-color-data-2-on: var(--ds-color-text-on-color);
+    --ds-color-data-3: var(--brand-data-3); --ds-color-data-3-text: light-dark(var(--brand-data-3-text), color-mix(in oklab, var(--brand-data-3), var(--ds-night-1000) var(--ds-alpha-30))); --ds-color-data-3-on: var(--ds-color-text-on-color);
+    --ds-color-data-4: var(--brand-data-4); --ds-color-data-4-text: light-dark(var(--brand-data-4-text), color-mix(in oklab, var(--brand-data-4), var(--ds-night-1000) var(--ds-alpha-30))); --ds-color-data-4-on: var(--ds-color-text-on-color);
+    --ds-color-data-5: var(--brand-data-5); --ds-color-data-5-text: light-dark(var(--brand-data-5-text), color-mix(in oklab, var(--brand-data-5), var(--ds-night-1000) var(--ds-alpha-30))); --ds-color-data-5-on: var(--ds-color-text-on-color);
+    --ds-color-data-6: var(--brand-data-6); --ds-color-data-6-text: light-dark(var(--brand-data-6-text), color-mix(in oklab, var(--brand-data-6), var(--ds-night-1000) var(--ds-alpha-30))); --ds-color-data-6-on: var(--ds-color-text-on-color);
+    --ds-color-data-7: var(--brand-data-7); --ds-color-data-7-text: light-dark(var(--brand-data-7-text), color-mix(in oklab, var(--brand-data-7), var(--ds-night-1000) var(--ds-alpha-30))); --ds-color-data-7-on: var(--ds-color-text-on-color);
+    --ds-color-data-8: var(--brand-data-8); --ds-color-data-8-text: light-dark(var(--brand-data-8-text), color-mix(in oklab, var(--brand-data-8), var(--ds-night-1000) var(--ds-alpha-30))); --ds-color-data-8-on: var(--ds-color-text-on-color);
+    --ds-color-data-0: var(--ds-color-text-subtle); --ds-color-data-0-text: var(--ds-color-text-muted); --ds-color-data-0-on: var(--ds-color-text-on-color);
+    --ds-color-data-positive: var(--brand-data-positive); --ds-color-data-positive-text: light-dark(var(--brand-data-positive-text), color-mix(in oklab, var(--brand-data-positive), var(--ds-night-1000) var(--ds-alpha-30)));
+    --ds-color-data-negative: var(--brand-data-negative); --ds-color-data-negative-text: light-dark(var(--brand-data-negative-text), color-mix(in oklab, var(--brand-data-negative), var(--ds-night-1000) var(--ds-alpha-30)));
+    --ds-color-data-neutral: var(--brand-data-neutral); --ds-color-data-neutral-text: light-dark(var(--brand-data-neutral-text), color-mix(in oklab, var(--brand-data-neutral), var(--ds-night-1000) var(--ds-alpha-30)));
+    --ds-color-data-muted: var(--brand-data-muted); --ds-color-data-muted-text: light-dark(var(--brand-data-muted-text), color-mix(in oklab, var(--brand-data-muted), var(--ds-night-1000) var(--ds-alpha-30)));
+    /* charts (ECharts and canvas read these through resolveTokens in design-core.ts) */
+    --ds-chart-axis: var(--ds-color-text-subtle);
+    --ds-chart-label: var(--ds-color-text-muted);
+    --ds-chart-grid: var(--ds-color-line);
+    --ds-chart-zero: var(--ds-color-line-input);
+    --ds-chart-cursor: var(--ds-color-text-muted);
+    --ds-chart-legend-bg: var(--ds-color-bg-fill);
+    --ds-chart-series: var(--ds-color-indicator);
+    --ds-chart-area: color-mix(in srgb, var(--ds-color-indicator) var(--ds-alpha-13), transparent);
+
+    /* Motion */
+    --ds-ease-standard: var(--ds-curve-standard);
+    --ds-ease-exit: var(--ds-curve-exit);
+    --ds-ease-press: var(--ds-curve-press);
+    --ds-ease-spatial: var(--ds-curve-spring-spatial);
+    --ds-ease-effects: var(--ds-curve-spring-effects);
+    --ds-ease-lens: var(--ds-curve-spring-lens);
+    --ds-duration-instant: var(--ds-ms-1);
+    --ds-duration-press: var(--ds-ms-60);
+    --ds-duration-tap: var(--ds-ms-120);
+    --ds-duration-fast: var(--ds-ms-140);
+    --ds-duration-release: var(--ds-ms-150);
+    --ds-duration-button: var(--ds-ms-160);
+    --ds-duration-effects: var(--ds-ms-210);
+    --ds-duration-spatial: var(--ds-ms-220);
+    --ds-duration-slow: var(--ds-ms-300);
+    --ds-duration-sheet: var(--ds-ms-500);
+    --ds-duration-lens: var(--ds-ms-520);
+    --ds-duration-fade-out: var(--ds-ms-600);
+    --ds-duration-spin: var(--ds-ms-800);
+    --ds-duration-ki: var(--ds-ms-3200);
+    --ds-press-scale: var(--ds-ratio-press);
+
+    /* Layers (z-index) */
+    --ds-z-behind: -1;
+    --ds-z-base: 0;
+    --ds-z-raised: 1;
+    --ds-z-above: 2;
+    --ds-z-sticky: 5;
+    --ds-z-header: 10;
+    --ds-z-nav: 20;
+    --ds-z-footer: 21;
+    --ds-z-overlay: 1000;   /* sheets, menus and the profile menu above everything */
+
+    /* Shadows (toast, popover, switch knob; groups have none) */
+    --ds-shadow-md: var(--ds-raw-shadow-md);
+    --ds-shadow-switch: var(--ds-raw-shadow-switch);
+    --ds-shadow-float: var(--ds-raw-shadow-float);
+    --ds-shadow-thumb: var(--ds-raw-shadow-thumb);
+    --ds-shadow-none: var(--ds-raw-shadow-none);
+    --ds-shadow-box: var(--ds-raw-shadow-box);
+    --ds-shadow-quiet: var(--ds-raw-shadow-quiet);
+    --ds-shadow-medium: var(--ds-raw-shadow-medium);
+    --ds-shadow-deep: var(--ds-raw-shadow-deep);
+    --ds-shadow-floating: var(--ds-raw-shadow-floating);
+    /* The ring round a box is its line and its shadow (F164): flat draws the line (none in a grouped
+       list) and no shadow; an elevation step its shadow with its own hairline in light mode, and in
+       dark mode the line of today. */
+    --ds-box-line-std: 0 0 0 var(--ds-border-box) var(--ds-color-line-box);
+    --ds-box-line-night: 0 0 0 var(--ds-border-box) var(--ds-raw-line-box-night);
+    --ds-box-line: var(--ds-box-line-std);
+    --ds-box-shadow: var(--ds-shadow-none);   /* under a box: none (flat) or an elevation step (light only) */
+    --ds-box-reach: var(--ds-size-0);         /* how far the shadow shows under a box: the page ends at least this far below its last box */
+    --ds-box-reach-side: var(--ds-size-0);    /* how far it shows beside a box: the module's scrollers and clips keep this much room at their sides (F172, F175) */
+
+    /* Glass: only on the floating layer (tab capsule, collapsed header band, sheet) */
+    --ds-glass-alpha: var(--ds-alpha-72);
+    --ds-glass-alpha-sheet: var(--ds-alpha-100); /* sheets are opaque; data-ds-sheet="glass" makes them translucent */
+    --ds-glass-filter: var(--ds-raw-glass-filter);
+    --ds-glass-filter-sheet: none;
+    --ds-glass-tint: light-dark(var(--ds-gray-0), var(--ds-night-glass));
+    --ds-glass: color-mix(in srgb, var(--ds-glass-tint) var(--ds-glass-alpha), transparent);
+    --ds-glass-band: var(--ds-color-bg-page);   /* the collapsed header band is opaque, like the docked tab bar */
+    --ds-glass-sheet: color-mix(in srgb, var(--ds-glass-tint) var(--ds-glass-alpha-sheet), transparent);
+    --ds-glass-solid: light-dark(var(--ds-gray-25), var(--ds-night-glass));
+    --ds-glass-ink: light-dark(var(--ds-gray-850), var(--ds-night-ink));
+    --ds-glass-ink-2: light-dark(var(--ds-gray-750), var(--ds-night-ink-2));
+    --ds-glass-float: var(--ds-raw-shadow-float);
+    --ds-glass-sheet-shadow: var(--ds-raw-shadow-sheet), 0 0 0 var(--ds-border-hair) var(--ds-color-line);
+    --ds-glass-rim: var(--ds-raw-glass-rim);
+    --ds-lens: color-mix(in srgb, var(--ds-color-accent-soft) var(--ds-alpha-94), transparent);
+    --ds-lens-edge: var(--ds-raw-lens-edge);
+    --ds-scroll-edge: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--ds-color-bg-page) var(--ds-alpha-70), transparent) 50%, color-mix(in srgb, var(--ds-color-bg-page) var(--ds-alpha-94), transparent));
+    --ds-band-fade: var(--ds-raw-band-fade);
+
+    /* Logo: the app colour, from 55 % in oklch to the light partner */
+    /* The logo tile is flat (owner, 2026-12-07): field and ink from the brand keys; a brand may still
+       set --ds-logo-fill to an image or gradient */
+    --ds-logo-field: var(--brand-logo-field);
+    --ds-logo-ink: var(--brand-logo-ink);
+    --ds-logo-fill: none;
+    /* AI place: 1.5 px light edge in core and partner, only while the AI works */
+    --ds-ki-ring: var(--ds-border-mark);
+    --ds-ki-light: conic-gradient(var(--ds-color-energy-core), var(--ds-color-energy-1) 18%, transparent 36%, transparent 52%, var(--ds-color-energy-2) 70%, var(--ds-color-energy-core));
+
+    /* Breakpoints. CSS media queries cannot read variables (and @custom-media needs a build plugin
+       in every app): components.css writes these values literally in its @media rules, a test
+       checks each one is a token, scripts read them here or as BREAKPOINTS from design-core.ts.
+       narrow: small phones; tablet: an iPad upright (phone patterns, centred, sheets as dialogs);
+       desk: the sidebar, content beside it, actions in the head; split: list and detail side by
+       side; wide: three columns, a detail with a side column. */
+    --ds-bp-narrow: 360px;
+    --ds-bp-tablet: 744px;
+    --ds-bp-desk: 900px;
+    --ds-bp-split: 1024px;
+    --ds-bp-wide: 1240px;
+    --ds-bp-xwide: 1600px;
+    --ds-bp-huge: 1920px;    /* 27" and up (the content block keeps its maximum, centred) */
+    --ds-bp-full: 2400px;    /* very wide screens (the block still keeps its maximum) */
+    /* Container widths (.ds-content): the side column needs a main that holds the narrowest table
+       (--ds-col-date + --ds-col-title-min + --ds-col-amount, 440, more than --ds-cols-min) +
+       --ds-gutter + --ds-aside-w (440 + 20 + 360), the start column 372 instead of 360 (a test
+       checks both sums) */
+    --ds-cq-pair: 660px;     /* two boxes of 320 and more side by side (a tablet's side column) */
+    --ds-cq-aside: 820px;
+    --ds-cq-aside-start: 832px;
+    /* A table (.ds-table-wrap) keeps its title column at --ds-col-title-min: columns with
+       drop="1" step aside below date + medium + short + amount + title (740), drop="2" below that
+       sum without the short column (620) */
+    --ds-cq-table-1: 740px;
+    --ds-cq-table-2: 620px;
+    /* A detail whose facts column reaches its 520: measure + gutter + --ds-aside-detail-max (below,
+       the reading column keeps its measure first and the facts take the rest) */
+    --ds-cq-detail-2: 1180px;
+    /* A detail with a third column (PageLayout `extra`): measure + two side columns + two gutters */
+    --ds-cq-detail-3: 1400px;
+    /* A detail head (.ds-hero) with actions: title at --ds-col-title-min + gap + actions at most
+       --ds-aside-w (200 + 24 + 360); narrower, the actions go under the head */
+    --ds-cq-hero: 584px;
+    /* A stat band (.ds-stats) with four figures at --ds-stat-basis side by side, three column gaps
+       between them (4 × 120 + 3 × 24); narrower, figures go two a row (F158: by the band's own
+       width, a sheet on a desktop as a phone) */
+    --ds-cq-stats: 552px;
+
+    /* ================= 3. Component ================= */
+    /* Icons: five slots on the length scale (not the 4 grid; a size, not a space), each a little
+       larger than the words beside it: sm 16 (14 text: chips, field ends, inline), md 18 (16 text:
+       buttons, search, banners), the default 20 (sidebar, a bare row lead), lg 22 (head and close
+       buttons, row end icons, swipe actions, the accent tab), xl 28 (tile glyphs). The tab
+       bar (24 capsule, 26 docked), Back (26) and the empty state (40) have their own tokens. */
+    --ds-icon-stroke: var(--ds-stroke-regular);
+    --ds-icon-sm: var(--ds-size-16);
+    --ds-icon-md: var(--ds-size-18);
+    --ds-icon: var(--ds-size-20);
+    --ds-icon-lg: var(--ds-size-22);
+    --ds-icon-back: var(--ds-size-26);
+    --ds-icon-xl: var(--ds-size-28);
+    --ds-icon-empty: var(--ds-size-40);
+    /* Header: large title 34 with logo 36, header buttons 44 (36 visible), avatar 36 */
+    --ds-topbar-height: var(--ds-size-44);
+    --ds-sticky-top: var(--ds-topbar-height);     /* top of a sticky head inside .app-shell-main: under the band (the safe area lies above the scroller) */
+    --ds-largetitle-leading: var(--ds-leading-snug); /* follows the fitted size: a wrapped title keeps tight lines */
+    --ds-largetitle-lead-gap: var(--ds-space-8);
+    --ds-largetitle-min: var(--ds-size-52);
+    --ds-largetitle-top: var(--ds-space-20);
+    --ds-largetitle-gap: var(--ds-space-16);
+    --ds-largetitle-fit: 9.5cqi;            /* the title shrinks before it wraps on narrow phones */
+    --ds-largetitle-shrink: 1;              /* written by LargeTitle: a long word beside the head buttons shrinks the title */
+    --ds-largetitle-shrink-min: 0.8;        /* down to this share; a word still too wide takes its own line under the buttons */
+    --ds-topbar-title-inset: var(--ds-size-60);
+    --ds-topbar-need: var(--ds-size-0);           /* written by TopBar: how far Back and the actions reach in */
+    --ds-topbar-start: var(--ds-size-0);          /* written by TopBar: Back's end from the bar's start */
+    --ds-topbar-end: var(--ds-size-0);            /* written by TopBar: the actions' start from the bar's end */
+    --ds-logo-size: var(--ds-size-36);
+    --ds-logo-size-sm: var(--ds-size-28);
+    --ds-avatar-size: var(--ds-size-36);
+    --ds-avatar-size-lg: var(--ds-size-72);
+    --ds-initials-size: var(--ds-size-40);
+    --ds-tint-ground: var(--ds-alpha-16);        /* a soft tile (Initials, IconChip soft): the colour over the box */
+    /* A data fill under white text (letters, words) is drawn a shade darker: mixed this much towards
+       black, white holds 4.5:1 on every data colour (5.25:1 at the least); a glyph alone keeps the
+       plain fill (3:1). Initials, an IconChip with a text, the warning swipe action. */
+    --ds-fill-text-shade: var(--ds-alpha-16);
+    --ds-fill-text-shade-ink: var(--ds-gray-1000);
+    --ds-initials-shade: var(--ds-fill-text-shade);
+    --ds-initials-shade-ink: var(--ds-fill-text-shade-ink);
+    /* Dark letters (an Initials `on` below this OKLCH lightness) shade the fill towards white
+       instead; the gain makes the switch a step (ink black or white, nothing between) */
+    --ds-initials-ink-split: 0.6;
+    --ds-initials-ink-gain: 1000;
+    --ds-headbtn-size: var(--ds-target);
+    --ds-capsule-height: var(--ds-size-36);
+    /* Rows: at least 48 single, 56 double, 64 media, 72 tall; a lead keeps 10 above and below
+       (a big lead makes the row taller, it never eats the edge); lead 16 from the box edge, left
+       aligned in a 44 column for every lead type, gap 12: the text edge is 16 + 44 + 12 in every
+       group. Separators start at that text edge (one rule; a row without a lead in such a group
+       starts its text there too). Hover is a surface inset 4 inside the box, radius 4. */
+    --ds-row-height: var(--ds-size-48);
+    --ds-row-height-double: var(--ds-size-56);
+    --ds-row-height-60: var(--ds-size-60);
+    --ds-row-height-media: var(--ds-size-64);
+    --ds-row-height-tall: var(--ds-size-72);
+    /* Group long: the height a row off screen is taken for until it has been drawn once */
+    --ds-row-estimate: var(--ds-size-60);
+    --ds-row-estimate-media: var(--ds-size-76);
+    --ds-row-pad: var(--ds-space-16);
+    --ds-lead-inset: var(--ds-row-pad);
+    /* The row's block padding, off the 4 grid on purpose: the 28 icon chip centred in the 48 row
+       ((48 - 28) / 2), the same 10 as the lead's air to the hover surface (--ds-lead-air, 16 - 6);
+       8 or 12 would move every lead off centre or make wrapped rows 4 taller. Compact: 6. */
+    --ds-lead-block: var(--ds-size-10);
+    --ds-row-gap: var(--ds-space-12);
+    --ds-row-lead: var(--ds-size-44);
+    --ds-row-middle-width: var(--ds-size-180);   /* Row middle: the column from the tablet on */
+    --ds-row-middle-end: var(--ds-size-96);        /* Row middle: the least width of the value beside it, so the column starts at one place in every row */
+    --ds-row-middle-lines: 2;                     /* Row middle: lines before the ellipsis */
+    --ds-row-chevron: var(--ds-size-13);
+    --ds-row-value-min: var(--ds-size-0);          /* right aligned figures need no reserve; it cost the title its width */
+    --ds-row-figure-align: start;                 /* a figure beside title and subtitle sits on the title line, with or without a meta line (center: the middle of the row) */
+    --ds-row-part-min: var(--ds-size-48);          /* a subtitle's last part steps aside below this instead of ending as "·…" */
+    --ds-row-title-lines: 2;
+    --ds-row-title-lines-wrap: 3;
+    --ds-row-end-max: 50%;               /* an end column never takes more than half the row */
+    --ds-row-end-max-narrow: 33%;        /* below 360 a third: a long meta wraps before the title is cut */
+    /* Weights of a row's lines (Omni: 700 / 600 / 600) */
+    --ds-row-title-weight: var(--ds-weight-medium);
+    --ds-row-title-weight-unread: var(--ds-weight-semibold);
+    --ds-row-subtitle-weight: var(--ds-weight-regular);
+    --ds-choice-cols: 3;             /* ChoiceCards: columns (the columns prop sets it per group) */
+    --ds-choice-ratio: 1;            /* ChoiceCards: the picture's shape (ratio prop) */
+    --ds-choice-min: var(--ds-size-80);   /* ChoiceCards: a tile never narrower (fewer columns on a phone) */
+    --ds-choice-max: var(--ds-size-200);  /* ChoiceCards: a tile never wider (two columns on a desktop stay tiles) */
+    --ds-choice-min-compact: var(--ds-size-64);   /* ChoiceCards compact: four tiles with their word in a 298 sheet */
+    --ds-choice-min-dense: var(--ds-size-48); /* ChoiceCards dense: many small pictures (emojis, colours), a finger wide */
+    /* LookPicker and LookSwatch (F164): a real box (64 x 44, its corner and shadow as on the page)
+       at 60 % on the page tone, the steps side by side; the picker never wider than five 96 tiles */
+    --ds-look-box-w: var(--ds-size-64);
+    --ds-look-box-h: var(--ds-size-44);
+    --ds-look-box-top: var(--ds-space-8);
+    --ds-look-box-pad: var(--ds-size-10);
+    --ds-look-line: var(--ds-size-6);
+    --ds-look-scale: var(--ds-ratio-look);
+    --ds-look-tile-h: var(--ds-size-64);
+    --ds-look-tile-max: var(--ds-size-96);
+    --ds-look-gap: var(--ds-space-8);
+    --ds-look-ring-gap: var(--ds-space-2);
+    --ds-look-r-sharp: var(--ds-size-6);
+    --ds-look-r-medium: var(--ds-size-10);
+    --ds-look-r-soft: var(--ds-size-18);
+    --ds-look-r-round: var(--ds-size-24);
+    --ds-look-r-rounder: var(--ds-size-28);
+    --ds-look-ring-flat: var(--ds-box-line-std);
+    --ds-look-ring-raised: var(--ds-box-line-night), var(--ds-shadow-quiet);
+    --ds-look-ring-medium: var(--ds-box-line-night), var(--ds-shadow-medium);
+    --ds-look-ring-deep: var(--ds-box-line-night), var(--ds-shadow-deep);
+    --ds-look-ring-floating: var(--ds-box-line-night), var(--ds-shadow-floating);
+    --ds-row-subtitle-lines: 3;      /* Row subtitleWrap: lines before it shortens */
+    --ds-row-subtitle-lines-narrow: 5; /* below 360: a hint beside a switch gets the lines it lost to the width */
+    --ds-row-meta-weight: var(--ds-weight-regular);
+    /* The hover and selection surface: 6 from the box's sides (and, with the group's own padding, from
+       its top and bottom), 4 above and below between rows; its radius is the box's minus 6 */
+    --ds-hover-inset: var(--ds-space-6);
+    --ds-hover-inset-block: var(--ds-space-4);
+    --ds-enter-distance: var(--ds-space-24);       /* a pushed page enters from this far to the side (touch, WebKit) */
+    --ds-lead-air: calc(var(--ds-lead-inset) - var(--ds-hover-inset)); /* a row-high lead: the same air to the surface on every side */
+    --ds-lead-align: center;                        /* the lead in a row taller than its minimum (wrapped title): centre, or start for leads that fill the row */
+    --ds-selected-ring: var(--ds-size-0);            /* the chosen entry has no ring (an app may set one: Omni ink 1.5) */
+    --ds-selected-ring-color: var(--ds-color-line-input);
+    --ds-selected-bar: var(--ds-size-0);             /* sel="bar": a mark at the start of the chosen surface */
+    --ds-selected-bar-width: var(--ds-size-3);
+    --ds-stack-gap: var(--ds-space-12);    /* between items of a plain vertical stack */
+    --ds-action-gap: var(--ds-space-8);     /* between buttons of one level (head, row, action line) */
+    /* Leads drawn by the module: a calendar sheet (date) and a page preview (document), both fit
+       the 44 column */
+    --ds-datelead-width: var(--ds-row-lead);
+    --ds-datelead-height: var(--ds-size-48);
+    --ds-pagelead-width: var(--ds-size-36);
+    --ds-pagelead-height: var(--ds-size-48);
+    --ds-pagelead-mark: var(--ds-color-accent); /* the first line of the page preview */
+    --ds-pagelead-bg: light-dark(var(--ds-gray-0), color-mix(in oklab, var(--brand-surface-dark), var(--ds-night-1000) var(--ds-alpha-6))); /* paper white; in dark a dimmed sheet a step over the box */
+    --ds-dot-size: var(--ds-size-8);
+    --ds-row-dot-size: var(--ds-size-6);          /* the unread dot in the 10 px air between the hover surface and the lead */
+    --ds-swipe-action: var(--ds-size-84);
+    --ds-swipe-settle: 300;                 /* a swipe row's spring back at rest, in ms (useSwipe writes --ds-swipe-ms from the finger's speed, F167) */
+    --ds-month-height: var(--ds-size-44);
+    /* Icon chip: filled, 28, radius 22 % up to the surface maximum, glyph 0.56 at stroke 2 */
+    --ds-ichip-size: var(--ds-size-28);
+    --ds-ichip-size-sm: var(--ds-size-22);
+    --ds-ichip-size-md: var(--ds-size-40);
+    --ds-ichip-size-lg: var(--ds-size-56);
+    --ds-ichip-radius: min(22%, var(--ds-radius-lead));
+    --ds-ichip-glyph: var(--ds-ratio-glyph);
+    --ds-ichip-logo: var(--ds-ratio-logo);
+    --ds-ichip-logo-radius: var(--ds-ratio-appicon); /* a logo tile's corner: the App Store's app icon (F149) */
+    --ds-mark-size: var(--ds-size-40);
+    /* Controls */
+    --ds-button-height: var(--ds-control-xl);
+    --ds-button-height-compact: var(--ds-control-lg);
+    --ds-button-height-small: var(--ds-control-sm);
+    --ds-chip-height: var(--ds-size-36);
+    --ds-search-height: var(--ds-control-lg);
+    --ds-search-field: var(--ds-size-36);
+    --ds-field-height: var(--ds-control-lg);
+    --ds-field-area: var(--ds-size-112);
+    --ds-check-size: var(--ds-size-24);
+    --ds-check-glyph: var(--ds-size-15);
+    --ds-check-pause: var(--ds-size-11); /* the pause sign in a paused check (filled, smaller than the tick) */
+    --ds-switch-width: var(--ds-size-51);
+    --ds-switch-height: var(--ds-size-31);
+    --ds-switch-knob: var(--ds-size-27);
+    --ds-switch-travel: var(--ds-size-20);
+    --ds-badge-size: var(--ds-size-18);
+    --ds-badge-bg: var(--ds-color-badge);         /* the count pill at an icon: red like iOS; a brand with a light core may take its accent */
+    --ds-badge-ink: var(--ds-color-text-on-color); /* its digits; with an accent pill var(--ds-color-text-on-accent) */
+    --ds-badge-accent-bg: var(--ds-color-accent);  /* tone accent (new, unread): a count in the app colour */
+    --ds-badge-accent-ink: var(--ds-color-text-on-accent);
+    --ds-badge-dot: var(--ds-color-indicator);     /* tone accent as a dot (the default dot): the mark colour, 3:1 on the bars and the sheet */
+    --ds-badge-ring: var(--ds-border-2);
+    --ds-badge-overlap: var(--ds-size-10);
+    --ds-progress-height: var(--ds-size-6);
+    --ds-progress-thin: var(--ds-size-2);
+    --ds-slider-track: var(--ds-size-4);
+    --ds-slider-thumb: var(--ds-size-28);
+    --ds-stamp-height: var(--ds-size-32);
+    --ds-status-dot: var(--ds-size-8);
+    --ds-status-height: var(--ds-size-24);
+    --ds-status-pill-mix: var(--ds-alpha-72);       /* the pill's text: its tone mixed into the ink, AA on the tinted pill in every brand */
+    --ds-loading-height: var(--ds-size-28);
+    --ds-tabs-underline: var(--ds-border-2);
+    --ds-tabs-gap: var(--ds-space-20);
+    --ds-segment-inset: var(--ds-size-2);
+    --ds-segment-max: var(--ds-size-480);   /* from the tablet on the segment takes its content's width */
+    --ds-tile-min: var(--ds-size-92);
+    --ds-tile-glyph: var(--ds-icon-xl);
+    --ds-tile-label-lines: 2;
+    --ds-tile-label-fit: var(--ds-type-12);          /* all tile labels when one word is too wide at 14 (a word never breaks) */
+    --ds-tile-label-fit-leading: var(--ds-leading-12);
+    --ds-tiles-columns: 4;
+    --ds-handle-width: var(--ds-size-36);
+    --ds-handle-height: var(--ds-size-5);
+    --ds-grab-height: var(--ds-size-22);
+    --ds-sheet-head: var(--ds-size-52);
+    --ds-menu-width: var(--ds-size-360);
+    --ds-popover-width: var(--ds-size-360);
+    --ds-toast-width: var(--ds-size-440);
+    --ds-toast-height: var(--ds-size-48);
+    --ds-dialog-width: var(--ds-size-480);
+    /* Command palette from 744: one height, whatever the matches (about eight rows and two heads) */
+    --ds-command-width: var(--ds-size-640);
+    --ds-command-height: var(--ds-size-560);
+    --ds-command-row: var(--ds-size-44);
+    --ds-command-head: var(--ds-size-56);
+    --ds-command-foot: var(--ds-size-40);
+    --ds-kbd-size: var(--ds-size-22);
+    --ds-drophint-width: var(--ds-size-420);
+    --ds-content-max: var(--ds-size-720);           /* tablet upright: the column, centred */
+    /* Desktop (desktop-spec): content on the sidebar's edge A (sidebar + page pad), as wide as
+       --brand-content-max (1360); a main column with a side column (--ds-aside-w) from the split
+       breakpoint; one gutter between columns and boxes (20, 24 from 1600). Density comes from the
+       grid and the width, never from smaller text. */
+    --ds-content-max-desk: var(--brand-content-max);
+    --ds-content-max-wide: var(--ds-content-max-full); /* .ds-page--wide (a matrix, a large table): the whole width beside the sidebar */
+    --ds-content-max-read: var(--ds-size-1080);     /* .ds-page--read: a single list or reading column */
+    --ds-content-center: 1;                         /* 1: the block centred in the room beside the sidebar; 0 (data-ds-align="start"): on the sidebar's edge */
+    --ds-content-max-full: var(--ds-size-viewport); /* the whole width beside the sidebar */
+    --ds-aside-extra-min: var(--ds-size-320);       /* a detail's third column: at least a phone's width */
+    --ds-aside-detail-max: var(--ds-size-520);      /* a detail's facts column grows up to this */
+    --ds-page-pad: var(--ds-space-32);              /* sidebar (or window edge) to edge A; 24 below 1240, 40 from 1600 */
+    --ds-page-top: var(--ds-space-24);
+    --ds-page-head: var(--ds-size-56);              /* the page head beside the sidebar: title 28, actions right */
+    --ds-gutter: var(--ds-space-20);
+    --ds-aside-w: var(--ds-size-360);               /* the side column (Omni focus 400, today 372 at the start) */
+    --ds-aside-start-w: var(--ds-size-372);
+    --ds-form-max: var(--ds-size-760);              /* forms and settings */
+    --ds-measure: var(--ds-size-640);               /* reading text (about 72 characters) */
+    --ds-capsule-max: var(--ds-size-480);           /* the tab bar's items on a tablet */
+    --ds-cols-min: var(--ds-size-420);              /* .ds-cols: a column of boxes at least this wide (rows keep
+                                                       title, meta and amount on one line each) */
+    --ds-measure-min: var(--ds-size-360);           /* a readable narrow column: wrapping table cell, form field */
+    --ds-cols-gap: var(--ds-gutter);
+    --ds-split-list: var(--ds-size-440);            /* split "narrow": the list beside the detail, up to this wide (it gives way first) */
+    --ds-split-ratio: minmax(0, 1fr) minmax(0, 1.12fr); /* split "wide": rich rows (Omni inbox) */
+    --ds-detail-min: var(--ds-size-480);
+    --ds-table-row: var(--ds-size-40);
+    --ds-table-head: var(--ds-size-36);
+    /* Table column widths (TableColumn width; table-layout fixed: every table of a kind lines up) */
+    --ds-col-date: var(--ds-size-112);
+    --ds-col-amount: var(--ds-size-128);
+    --ds-col-short: var(--ds-size-120);
+    --ds-col-medium: var(--ds-size-180);
+    --ds-col-title-min: var(--ds-size-200);         /* the column without a width (the title) never narrower */
+    /* Fields side by side (FieldRow): a column at least this wide */
+    --ds-fieldrow-min: var(--ds-size-220);
+    /* Wide enough for every entry with a count in the default type (no ellipsis; audit
+       ds-sidebar-cut): "Verträge & Abos 3" needs 21 more than 220 gave */
+    --ds-sidebar-width: var(--ds-size-256);
+    --ds-sidebar-logo: var(--ds-logo-size);   /* the logo in the sidebar's brand line: one size in every app (Logo small or not) */
+    --ds-sidebar-width-narrow: var(--ds-size-248);  /* 900 to 1239 */
+    --ds-topnav-height: var(--ds-size-64);          /* --brand-nav: top */
+    --ds-topnav-top: var(--ds-space-16);
+    --ds-nav-active-bg: var(--ds-color-bg-selected); /* the chosen item in a top bar (Omni: ink) */
+    --ds-nav-active-fg: var(--ds-color-text);
+    --ds-nav-active-icon: var(--ds-color-text-accent); /* Omni: the amber core on the ink pill */
+    --ds-sidebar-text: var(--ds-type-16);
+    --ds-sidebar-weight: var(--ds-weight-medium);          /* sidebar and top-bar entries */
+    --ds-sidebar-weight-active: var(--ds-weight-semibold); /* the chosen entry */
+    --ds-sidebar-weight-hover: var(--ds-weight-semibold);  /* an entry under the pointer: clearly darker and firmer (not in a top bar: no shift) */
+    --ds-sidebar-icon: var(--ds-icon);
+    /* Surfaces beside the sidebar (preset surface): v1 the sidebar white (the box tone) with a
+       clear line, the main on the page tone; v2 the sidebar on the page tone, the main white */
+    --ds-shell-sidebar-bg: var(--ds-color-bg-surface);
+    --ds-sidebar-line: var(--ds-color-line-box);
+    --ds-sidebar-active-bg: var(--ds-color-bg-selected);
+    --ds-sidebar-active-ring: var(--ds-shadow-none);
+    --ds-sidebar-item: var(--ds-control-lg); /* 36 with a mouse, 44 on touch (iPad landscape) */
+    --ds-sidebar-count: var(--ds-size-22);
+    --ds-stat-aside: var(--ds-size-64);           /* StatItem aside: a Spark's width beside the value */
+    --ds-stat-skel: var(--ds-size-40);            /* StatItem loading: the value placeholder (two digits) */
+    --ds-stat-basis: var(--ds-size-120);          /* StatBand from 744: a column's share before it grows (F155) */
+    --ds-stat-context-lines: 2;                   /* StatItem context: at most two lines, held from the start */
+    --ds-stat-fit-min-22: 0.64;                   /* a value shrinks to fit its column down to 14 of 22 (F148) */
+    --ds-stat-fit-min-34: 0.53;                   /* a hero value down to 18 of 34 */
+    --ds-ticks-height: var(--ds-size-18);         /* Ticks: the bars' box */
+    --ds-ticks-height-tall: var(--ds-size-30);
+    --ds-tick-width: var(--ds-size-3);
+    --ds-tick-min: var(--ds-size-3);              /* a zero bar still shows as a stub */
+    --ds-hero-title-size: var(--ds-type-22);       /* a detail's title: as before v1.49, it wraps rarely and leaves the screen to the content */
+    --ds-hero-title-leading: var(--ds-leading-22);
+    --ds-spark-height: var(--ds-size-32);
+    --ds-spark-stroke: var(--ds-stroke-medium);
+    --ds-spark-dot: var(--ds-size-6);
+    --ds-spark-end: calc(var(--ds-spark-dot) / 2 + var(--ds-border-2)); /* the line ends this far inside, so the end dot and its ring stay in the box */
+    /* Charts with axes (DesignChart.tsx): LineChart, Bars, ShareBar, Legend, ProgressRing */
+    --ds-chart-height: var(--ds-size-180);       /* the plot of a LineChart; 240 from 900 */
+    --ds-chart-height-desk: var(--ds-size-240);
+    --ds-chart-stroke: var(--ds-stroke-medium);
+    --ds-chart-compare: var(--ds-color-data-muted);
+    --ds-chart-dash: var(--ds-size-5);
+    --ds-chart-dot: var(--ds-size-8);
+    --ds-chart-dot-read: var(--ds-size-10);      /* the point under the finger */
+    --ds-chart-after: var(--ds-alpha-40);        /* the course after the finger */
+    --ds-chart-table: var(--ds-size-320);        /* the open table scrolls from here */
+    --ds-bars-height: var(--ds-size-96);
+    --ds-bars-width: var(--ds-size-24);          /* a bar never wider */
+    --ds-bars-quiet: var(--ds-alpha-50);         /* the bars beside the read one */
+    --ds-share-height: var(--ds-size-12);
+    --ds-legend-mark: var(--ds-size-8);
+    --ds-legend-line: var(--ds-size-14);
+    --ds-ring-sm: var(--ds-size-48);
+    --ds-ring-md: var(--ds-size-88);
+    --ds-ring-lg: var(--ds-size-104);
+    --ds-ring-stroke-sm: var(--ds-size-5);
+    --ds-ring-stroke-md: var(--ds-size-8);
+    --ds-ring-stroke-lg: var(--ds-size-9);
+    --ds-swatch-min: var(--ds-size-64);
+    --ds-swatch-height: var(--ds-size-56);
+    --ds-text-measure: 36ch;
+    --ds-banner-text-min: var(--ds-size-200);   /* a banner's text keeps this width; a wider action goes under it */
+    /* App look (an app may override any component token on :root in its brand file, with tokens,
+       never raw values; docs: "App-Anmutung über Komponenten-Tokens") */
+    --ds-group-bg: var(--ds-color-bg-surface);
+    --ds-group-radius: var(--ds-radius-surface);
+    --ds-group-ring: var(--ds-box-line), var(--ds-box-shadow); /* flat: a line round the box; an elevation step: its shadow (F164) */
+    --ds-group-gap: var(--ds-space-24);     /* box to the next head or box (soft: 32) */
+    --ds-section-head: var(--ds-control-sm); /* a section head is as high as its compact action (36 touch, 28 mouse), with or without one */
+    --ds-section-to-group: var(--ds-space-8); /* nearness: the head's text to its own box (visible air) */
+    --ds-section-action-air: var(--ds-space-4); /* a head's compact button to its box, at least */
+    --ds-section-line: var(--ds-leading-14);  /* the head's title line */
+    --ds-section-color: var(--ds-color-text);
+    --ds-section-size: var(--ds-type-16);
+    --ds-section-weight: var(--ds-weight-semibold);
+    --ds-section-gap: var(--ds-group-gap);
+    --ds-stats-line: none;                  /* a hairline under the figure band: off */
+    --ds-figure-color: var(--ds-color-text-accent);
+    --ds-largetitle-size: var(--ds-type-34);
+    --ds-largetitle-size-desk: var(--ds-type-28);
+    --ds-tabbar-bg: var(--ds-glass);
+    --ds-tabbar-filter: var(--ds-glass-filter);
+    --ds-tabbar-radius: var(--ds-radius-full);
+    --ds-tabbar-shadow: var(--ds-glass-float);
+    --ds-tabbar-rim: var(--ds-glass-rim);
+    --ds-tab-ink: var(--ds-glass-ink);
+    --ds-tab-ink-active: var(--ds-color-accent-strong);
+    --ds-tab-label-active: var(--ds-glass-ink);
+    --ds-tab-lens: var(--ds-lens);
+    --ds-tab-lens-edge: var(--ds-lens-edge);
+    --ds-tab-fill-active: var(--ds-ratio-icon-fill);
+    /* Tab bar variant: capsule | docked, read by TabBar (data-style on .ds-dock). A platform sets
+       --brand-tabbar-style, an app may set this on :root. */
+    --ds-tabbar-style: var(--brand-tabbar-style);
+    /* Docked bar: opaque surface over the full width, a hairline on top, the active tab marked by a
+       short bar at the top edge over its icon; icons stay outlined */
+    --ds-tabbar-docked-bg: var(--ds-color-bg-surface);
+    --ds-tabbar-docked-line: var(--ds-color-line);
+    --ds-tab-docked-ink: var(--ds-color-text-muted);
+    --ds-tab-docked-ink-active: var(--ds-color-text-accent);
+    --ds-tab-docked-mark: var(--ds-color-indicator);
+    --ds-chip-bg: var(--ds-color-bg-surface);
+    --ds-chip-ring: var(--ds-color-line);
+    --ds-chip-radius: var(--ds-radius-control);
+    --ds-chip-bg-selected: var(--ds-color-primary);
+    --ds-chip-text-selected: var(--ds-color-text-on-primary);
+    --ds-tile-radius: var(--ds-radius-max);
+    --ds-tile-bg: transparent;
+    --ds-segment-thumb: var(--ds-color-bg-thumb);
+    --ds-segment-ring: var(--ds-shadow-thumb);
+    --ds-segment-text: var(--ds-color-text);
+    /* iOS segmented control: a hairline between two options that are not chosen (it fades beside
+       the thumb), a fine ring so the track reads as a control on the light page, counts muted */
+    --ds-segment-divider: color-mix(in srgb, var(--ds-color-text-muted) var(--ds-alpha-30), transparent);
+    --ds-segment-track-ring: inset 0 0 0 var(--ds-border-1) var(--ds-color-line);
+    --ds-segment-count: var(--ds-color-text-muted);
+    /* Floating segment (Segment floating, over a photo, a canvas, a map): an opaque raised track,
+       so the words never depend on what lies under it (AA on light, dark and colourful ground),
+       the thumb tinted (a white thumb on a white track would vanish), a shadow lifts both */
+    --ds-segment-float-track: var(--ds-color-bg-raised);
+    --ds-segment-float-shadow: var(--ds-shadow-md);
+    --ds-segment-float-thumb: var(--ds-color-bg-selected);
+    --ds-segment-float-text: var(--ds-color-text-muted);
+    --ds-segment-float-text-active: var(--ds-color-text);
+    --ds-segment-icon: var(--ds-size-20);   /* stacked: the icon over its word */
+    /* A floating control on a stage (.ds-float, SwitchButton floating): the same raised surface */
+    --ds-float-bg: var(--ds-color-bg-raised);
+    --ds-float-shadow: var(--ds-shadow-md);
+    --ds-clip-out: 100vmax;                 /* a clip-path that cuts one side only reaches this far out on the others */
+    /* Stage and inspector (Stage, Inspector): the inspector floats at the stage's right from 900 on,
+       lies at the bottom on a phone (at most half the stage) */
+    --ds-inspector-width: var(--ds-size-360);
+    --ds-inspector-pad: var(--ds-space-20);   /* the panel's inner edge: the phone page margin (F152) */
+    --ds-inspector-max-phone: 50%;
+    --ds-inspector-max-window: 50dvh;   /* Inspector window from 900: at most half the window (F160) */
+    --ds-inspector-max-large: 82%;      /* Inspector stops: the large height on a phone (F153) */
+    --ds-inspector-stop-medium: 0.5;    /* a window panel's medium and large share of the room above the tab bar */
+    --ds-inspector-stop-large: 0.82;
+    --ds-inspector-window-room: calc(100dvh - var(--shell-nav-height, 0px) - var(--shell-footer-height, 0px));
+    --ds-inspector-room: var(--ds-size-0); /* what an open window inspector takes from the stage's end (set on <html data-ds-inspector>) */
+    --ds-stage-inset: var(--ds-space-12);
+    /* Media tiles (MediaTile, Shelf, TileGrid): a cover with its title under it */
+    --ds-media-tile-min: var(--ds-size-128);       /* TileGrid: a column never narrower */
+    --ds-media-shelf-tile: var(--ds-size-144);     /* Shelf: a tile's width (two and a bit on a phone) */
+    --ds-media-ratio: 1;
+    --ds-media-radius: var(--ds-radius-max);
+    --ds-actiontile-min: var(--ds-size-144);       /* ActionTiles: a tile never narrower */
+    --ds-lightbox-top: var(--ds-size-56);          /* Lightbox: room for the close button over the picture */
+    /* Trend pill (Trend): a circled arrow and the percentage, tinted by its sign */
+    /* The pill's air after Finanzguru's (owner 2026-12-10, F183): a wider start before the arrow, more
+       room to the figure and after it, the figure at medium weight, a touch taller */
+    --ds-trend-height: var(--ds-size-26);
+    --ds-trend-arrow: var(--ds-size-16);
+    --ds-trend-pad-start: var(--ds-size-8);
+    --ds-trend-pad-end: var(--ds-size-10);
+    --ds-trend-gap: var(--ds-size-6);
+    --ds-trend-weight: var(--ds-weight-medium);
+    /* Corners like a small panel, as Finanzguru's (owner 2026-12-10, F184): the box's radius, never the
+       circle's 50 % (on a wide pill that drew an ellipse); a rounder preset ends in a stadium, never an oval */
+    --ds-trend-radius: var(--ds-radius-surface);
+    --ds-trend-negative-bg: color-mix(in srgb, var(--ds-color-negative) var(--ds-alpha-6), transparent); /* a red pill's ground, 6 % in both modes: the red keeps 4.5:1 on it on the page tone too (10 % on #f2f3f6 was 4.47:1, F173) */
+    /* Logo lead (LogoLead): logos of any shape in one frame, the same optical area */
+    --ds-logolead-size: var(--ds-size-40);
+    --ds-logo-ar: 1;                   /* LogoLead sets the logo's width / height on its frame */
+    --ds-logolead-area: 0.62;          /* share of the frame's area a logo fills (a square fills less than its frame) */
+    --ds-button-radius: var(--ds-radius-control);
+    /* Tab capsule: 62 high, 20 from the sides like the content, floating above the home indicator;
+       icon 24, label 12/600 */
+    --ds-tabbar-height: var(--ds-size-62);
+    --ds-tabbar-pad: var(--ds-size-3);
+    --ds-tabbar-pad-inline: var(--ds-space-4);   /* with the tab's own 4: a label stays 8 from the capsule's side */
+    --ds-tab-pad-inline: var(--ds-space-4);
+    --ds-tab-icon: var(--ds-size-24);
+    --ds-tab-label: var(--ds-size-11);      /* not scaled with text size, as iOS keeps tab labels */
+    --ds-tab-label-weight: var(--ds-weight-medium);      /* tab labels; the chosen one bold, its width reserved (no shift) */
+    --ds-tab-label-weight-active: var(--ds-weight-bold);
+    --ds-tab-accent-width: var(--ds-size-56);
+    --ds-tab-accent-height: var(--ds-size-32);
+    /* Docked bar (the standard): 50 high (iOS 49, Material short bar 64) plus the home indicator
+       (env(safe-area-inset-bottom)), icon 26 (iOS 25, Material 24), label 11/600 not scaled with
+       the text size, the mark 3 high and a bit wider than the icon in the brand colour. The first
+       and last tab keep at least 8 from the side, more where the display corner or a notch in
+       landscape needs it (env(safe-area-inset-left/right)). A badge (red, new items) or a count
+       (neutral) sits beside the icon's top end, 2 px clear of the icon's box: it never touches it. */
+    --ds-tabbar-docked-height: var(--ds-size-56);
+    --ds-tabbar-docked-pad-inline: var(--ds-space-8);
+    --ds-tab-docked-icon: var(--ds-size-26);
+    --ds-tab-docked-label: var(--ds-size-12);
+    --ds-tab-docked-label-few: var(--ds-size-13);   /* four tabs or fewer */
+    --ds-tab-docked-pad-top: var(--ds-space-8);     /* the icon sits this far under the hairline */
+    --ds-tab-docked-gap: var(--ds-size-2);
+    --ds-tab-docked-pad-inline: var(--ds-space-0); /* the label may use the whole tab: "Formular" at 11 px on a 320 phone */
+    --ds-tab-docked-mark-height: var(--ds-size-3);
+    --ds-tab-docked-accent-height: calc(var(--ds-tab-docked-icon) + var(--ds-space-4)); /* the accent pill: 4 over the icon line */
+    --ds-tab-docked-mark-width: calc(var(--ds-tab-docked-icon) + var(--ds-space-12));
+    --ds-tab-docked-badge-overlap: calc(-1 * var(--ds-space-2)); /* negative: a 2 px gap between the icon and the badge */
+    --ds-float-x: var(--ds-page-margin);
+    --ds-float-bottom: max(var(--ds-size-12), calc(env(safe-area-inset-bottom, 0px) - var(--ds-size-13)));
+    --ds-float-clear: calc(var(--ds-tabbar-height) + var(--ds-float-bottom));
+    /* Sheet on a phone: docked to the bottom edge and the sides like an iOS sheet (F127), only the
+       top corners round; it covers the tab bar, the safe area is padding inside it. An app that
+       wants the floating card back sets inset and gap (and --ds-sheet-radius-bottom). */
+    --ds-sheet-inset: var(--ds-space-0);
+    --ds-sheet-gap: var(--ds-space-0);
+    --ds-sheet-radius: var(--ds-radius-sheet);
+    --ds-sheet-radius-bottom: 0;
+    --ds-sheet-tall: 92dvh;
+    --ds-dialog-max: 80dvh;
+  }
+
+  /* A narrow phone: the end column of a row takes a third (its meta wraps) and a title gets three
+     lines, so it wraps before it is cut */
+  @media (width < 360px) {
+    :root { --ds-row-end-max: var(--ds-row-end-max-narrow); --ds-row-title-lines: var(--ds-row-title-lines-wrap); --ds-row-subtitle-lines: var(--ds-row-subtitle-lines-narrow); }
+  }
+
+  /* Larger text (an app's text-size setting): type and line heights grow, spacing stays */
+  :root[data-text-size='large'] { --ds-text-scale: var(--ds-ratio-text-large); }
+
+  /* With a mouse (no touch): controls 36 / 28, targets 36 (a tablet keeps 44) */
+  @media (hover: hover) and (pointer: fine) {
+    :root { --ds-target: var(--ds-size-36); --ds-control-lg: var(--ds-size-36); --ds-control-sm: var(--ds-size-28); --ds-control-xl: var(--ds-size-36); }
+  }
+
+  /* Presets: tokens only, on <html>. Defaults above are medium, flat, regular, v1, tint, flat. */
+  /* Radii (F164): a brand's preset (data-ds-shape) or a person's choice (data-ds-shape-choice, the
+     doubled :root wins over the preset). Controls, tags and the hover surface scale with the box;
+     the hover stays concentric (box minus the hover inset 6). */
+  :root[data-ds-shape='medium'], :root:root[data-ds-shape-choice='medium'] {
+    --ds-radius-tag: var(--ds-size-6);
+    --ds-radius-control: var(--ds-size-8);
+    --ds-radius-field: var(--ds-size-8);
+    --ds-radius-segment: var(--ds-size-8);
+    --ds-radius-surface: var(--ds-size-10);
+    --ds-radius-lead: var(--ds-size-8);
+    --ds-radius-max: var(--ds-size-10);
+    --ds-radius-hover: var(--ds-size-4);
+  }
+  :root[data-ds-shape='sharp'], :root:root[data-ds-shape-choice='sharp'] {
+    --ds-radius-tag: var(--ds-size-4);
+    --ds-radius-control: var(--ds-size-4);
+    --ds-radius-field: var(--ds-size-6);
+    --ds-radius-segment: var(--ds-size-6);
+    --ds-radius-surface: var(--ds-size-6);
+    --ds-radius-lead: var(--ds-size-4);
+    --ds-radius-max: var(--ds-size-6);
+    --ds-radius-hover: var(--ds-size-0);
+  }
+  :root[data-ds-shape='soft'], :root:root[data-ds-shape-choice='soft'] {
+    --ds-radius-tag: var(--ds-size-8);
+    --ds-radius-control: var(--ds-size-12);
+    --ds-radius-field: var(--ds-size-12);
+    --ds-radius-segment: var(--ds-size-12);
+    --ds-radius-surface: var(--ds-size-18);
+    --ds-radius-lead: var(--ds-size-12);
+    --ds-radius-max: var(--ds-size-18);
+    --ds-radius-hover: var(--ds-size-12);
+  }
+  :root[data-ds-shape='round'], :root:root[data-ds-shape-choice='round'] {
+    --ds-radius-tag: var(--ds-size-10);
+    --ds-radius-control: var(--ds-size-14);
+    --ds-radius-field: var(--ds-size-14);
+    --ds-radius-segment: var(--ds-size-14);
+    --ds-radius-surface: var(--ds-size-24);
+    --ds-radius-lead: var(--ds-size-14);
+    --ds-radius-max: var(--ds-size-24);
+    --ds-radius-hover: var(--ds-size-18);
+  }
+  :root[data-ds-shape='rounder'], :root:root[data-ds-shape-choice='rounder'] {
+    --ds-radius-tag: var(--ds-size-12);
+    --ds-radius-control: var(--ds-size-16);
+    --ds-radius-field: var(--ds-size-16);
+    --ds-radius-segment: var(--ds-size-16);
+    --ds-radius-surface: var(--ds-size-28);
+    --ds-radius-lead: var(--ds-size-16);
+    --ds-radius-max: var(--ds-size-28);
+    --ds-radius-hover: var(--ds-size-22);
+  }
+  :root[data-ds-surface='v2'] {
+    --ds-shell-sidebar-bg: var(--ds-color-bg-tint);
+    --ds-sidebar-active-bg: var(--ds-color-bg-surface);
+    --ds-sidebar-active-ring: 0 0 0 var(--ds-border-hair) var(--ds-color-line-box);
+  }
+  :root[data-ds-sel='bar'] { --ds-selected-bar: var(--ds-selected-bar-width); }
+  :root[data-ds-accent2='on'] {
+    --ds-color-primary: light-dark(var(--brand-accent-2), var(--brand-accent-2-dark));
+    --ds-color-text-on-primary: light-dark(var(--brand-on-accent-2), var(--brand-on-accent-2-dark));
+  }
+  :root[data-ds-align='start'] { --ds-content-center: 0; }
+  :root[data-ds-chip='large'] { --ds-ichip-size: var(--ds-ichip-size-md); }
+  /* Glass sheets (opt-in): the tint at 84 % over a blurred backdrop, with sheen and edge */
+  :root[data-ds-sheet='glass'] {
+    --ds-glass-alpha-sheet: var(--ds-alpha-84);
+    --ds-glass-filter-sheet: var(--ds-raw-glass-filter-sheet);
+    --ds-glass-sheet-shadow: var(--ds-raw-glass-sheen), var(--ds-raw-glass-edge), var(--ds-raw-shadow-sheet);
+  }
+  :root[data-ds-list='grouped'] {
+    --ds-box-line-std: var(--ds-shadow-none); /* no line round a grouped box; an elevation step still draws (F164) */
+    --ds-group-gap: var(--ds-space-32);
+  }
+  /* Elevation (F164): a brand's preset (data-ds-elevation) or a person's choice
+     (data-ds-elevation-choice, the doubled :root wins). After the grouped list, so a step draws its
+     shadow there too; flat keeps the list's own line (none when grouped). */
+  :root[data-ds-elevation='flat'], :root:root[data-ds-elevation-choice='flat'] { --ds-box-line: var(--ds-box-line-std); --ds-box-shadow: var(--ds-shadow-none); --ds-box-reach: var(--ds-size-0); --ds-box-reach-side: var(--ds-size-0); }
+  :root[data-ds-elevation='raised'], :root:root[data-ds-elevation-choice='raised'] { --ds-box-line: var(--ds-box-line-night); --ds-box-shadow: var(--ds-shadow-quiet); --ds-box-reach: var(--ds-size-16); --ds-box-reach-side: var(--ds-size-4); }
+  :root[data-ds-elevation='medium'], :root:root[data-ds-elevation-choice='medium'] { --ds-box-line: var(--ds-box-line-night); --ds-box-shadow: var(--ds-shadow-medium); --ds-box-reach: var(--ds-size-24); --ds-box-reach-side: var(--ds-size-8); }
+  :root[data-ds-elevation='deep'], :root:root[data-ds-elevation-choice='deep'] { --ds-box-line: var(--ds-box-line-night); --ds-box-shadow: var(--ds-shadow-deep); --ds-box-reach: var(--ds-size-44); --ds-box-reach-side: var(--ds-size-18); }
+  :root[data-ds-elevation='floating'], :root:root[data-ds-elevation-choice='floating'] { --ds-box-line: var(--ds-box-line-night); --ds-box-shadow: var(--ds-shadow-floating); --ds-box-reach: var(--ds-size-52); --ds-box-reach-side: var(--ds-size-24); }
+  :root[data-ds-density='compact'] {
+    --ds-row-height: var(--ds-size-44);
+    --ds-lead-block: var(--ds-size-6);
+    --ds-group-gap: var(--ds-space-20);
+  }
+}
+
+/* System settings win over a brand: they sit in their own layer after design.brand */
+@layer design.a11y {
+
+  /* Hairline = one device pixel on 3x screens */
+  @media (min-resolution: 3dppx) and (not (prefers-contrast: more)) {
+    :root { --ds-border-hair: calc(var(--ds-size-1) / 3); }
+  }
+
+  /* More contrast (system setting): darker secondary text, stronger lines, opaque glass */
+  @media (prefers-contrast: more) {
+    :root {
+      --ds-color-text-muted: light-dark(color-mix(in oklab, var(--brand-ink-muted), var(--brand-ink) var(--ds-alpha-55)), var(--brand-ink-dark));
+      --ds-color-text-subtle: light-dark(color-mix(in oklab, var(--brand-ink-subtle), var(--brand-ink) var(--ds-alpha-50)), var(--brand-ink-muted-dark));
+      --ds-color-line: light-dark(color-mix(in oklab, var(--brand-line), var(--brand-ink) var(--ds-alpha-30)), var(--ds-night-input));
+      --ds-color-line-input: light-dark(var(--ds-gray-600), var(--ds-night-muted));
+      --ds-color-line-mark: light-dark(color-mix(in srgb, var(--ds-gray-1000) var(--ds-alpha-20), transparent), color-mix(in srgb, var(--ds-night-1000) var(--ds-alpha-24), transparent));
+      --ds-border-hair: var(--ds-size-1);
+    }
+    /* Boxes get a line that shows, a grouped list too (it has none otherwise) */
+    :root:root {
+      --ds-box-line-std: 0 0 0 var(--ds-border-1) var(--ds-color-line-input);
+      --ds-box-line-night: 0 0 0 var(--ds-border-1) var(--ds-color-line-input);
+    }
+  }
+
+  /* Glass falls back to opaque: no backdrop-filter, reduced transparency, more contrast */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root { --ds-glass-alpha: var(--ds-alpha-97); --ds-glass-alpha-sheet: var(--ds-alpha-100); --ds-glass-filter: none; --ds-glass-filter-sheet: none; }
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    :root { --ds-glass-alpha: var(--ds-alpha-100); --ds-glass-alpha-sheet: var(--ds-alpha-100); --ds-glass-filter: none; --ds-glass-filter-sheet: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --ds-duration-spatial: var(--ds-duration-instant);
+      --ds-duration-lens: var(--ds-duration-instant);
+      --ds-duration-sheet: var(--ds-duration-release);
+      --ds-press-scale: 1;
+    }
+  }
+}
