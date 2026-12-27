@@ -12,6 +12,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.List;
@@ -33,7 +34,7 @@ public class RecipeService {
 
     @Transactional(readOnly = true)
     public Page<Recipe> getAll(int page, int size) {
-        return recipeRepository.findAllByOrderByTitleAsc(PageRequest.of(page, size));
+        return recipeRepository.findAllByOrderByTitleAscIdAsc(PageRequest.of(page, size));
     }
 
     @Transactional(readOnly = true)
@@ -133,7 +134,7 @@ public class RecipeService {
         return recipeRepository.save(recipe);
     }
 
-    public Recipe updateRating(UUID id, Integer rating, User currentUser) {
+    public Recipe updateRating(UUID id, BigDecimal rating, User currentUser) {
         var recipe = getById(id);
         requireOwnerOrAdmin(recipe, currentUser);
         recipe.setRating(rating);

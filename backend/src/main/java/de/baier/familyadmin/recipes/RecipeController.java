@@ -3,8 +3,9 @@ package de.baier.familyadmin.recipes;
 import de.baier.familyadmin.user.User;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
@@ -30,12 +32,14 @@ public class RecipeController {
     private final PaprikaImportService    paprikaImportService;
     private final RecipeUrlImportService  recipeUrlImportService;
     private final RecipeCompanionService  recipeCompanionService;
+    private final RecipeCookingService    recipeCookingService;
 
     record RecipePage(List<RecipeResponse> content, int page, int totalPages, boolean hasNext) {}
     record UrlImportRequest(@NotBlank String url) {}
     record CookSessionRequest(@NotEmpty @Size(max = 30) List<@NotNull UUID> recipeIds,
                               @Size(max = 30) List<@NotNull UUID> removedIds) {}
-    record RatingRequest(@Min(0) @Max(5) Integer rating) {}
+    record RatingRequest(@DecimalMin("1") @DecimalMax("5") @Digits(integer = 1, fraction = 1) BigDecimal rating) {}
+    record CookingsRequest(@NotEmpty @Size(max = 30) List<@NotNull UUID> recipeIds) {}
 
     @GetMapping
     public ResponseEntity<RecipePage> getAll(
@@ -94,6 +98,33 @@ public class RecipeController {
     public ResponseEntity<Void> saveCookSession(@Valid @RequestBody CookSessionRequest request) {
         recipeCompanionService.saveSession(request.recipeIds(),
                 request.removedIds() == null ? List.of() : request.removedIds());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** When this recipe was cooked, latest first. */
+    @GetMapping("/{id}/cookings")
+    public ResponseEntity<List<RecipeCookingService.Cooking>> getCookings(@PathVariable UUID id) {
+        return ResponseEntity.ok(recipeCookingService.list(id));
+    }
+
+    /** These recipes are being cooked today. */
+    @PostMapping("/cookings")
+    public ResponseEntity<Void> recordCookings(@Valid @RequestBody CookingsRequest request,
+                                               @AuthenticationPrincipal User currentUser) {
+        recipeCookingService.record(request.recipeIds(), currentUser);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Undoes an entry of the last minutes, when the recipe is taken out of the session again. */
+    @DeleteMapping("/{id}/cookings/recent")
+    public ResponseEntity<Void> retractCooking(@PathVariable UUID id) {
+        recipeCookingService.retractRecent(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{id}/cookings/{cookingId}")
+    public ResponseEntity<Void> deleteCooking(@PathVariable UUID id, @PathVariable UUID cookingId) {
+        recipeCookingService.delete(id, cookingId);
         return ResponseEntity.noContent().build();
     }
 

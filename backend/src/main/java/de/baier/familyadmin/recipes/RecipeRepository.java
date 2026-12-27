@@ -12,7 +12,8 @@ import java.util.UUID;
 public interface RecipeRepository extends JpaRepository<Recipe, UUID> {
     List<Recipe> findByTitleContainingIgnoreCase(String title);
     List<Recipe> findAllByOrderByTitleAsc();
-    Page<Recipe> findAllByOrderByTitleAsc(Pageable pageable);
+    // The id keeps pages apart when several recipes share a title
+    Page<Recipe> findAllByOrderByTitleAscIdAsc(Pageable pageable);
     List<Recipe> findByPhotoDataIsNull();
     long countByPhotoDataIsNull();
     Optional<Recipe> findByShareToken(String shareToken);

@@ -7,19 +7,20 @@ import { appLink } from '@familyadmin/shared/design/links';
 import { ErrorNote, HeadAction, LoadingRows, Page, useDesk } from '@familyadmin/shared/design/Page';
 import { pageScroller } from '@familyadmin/shared/design/scroll';
 import {
-  ActionBar, Button, Chip, ChipRow, EmptyState, Group, MediaTile, Row, Search, SectionHead, Segment, Select, Table, TileGrid, confirmSheet,
+  ActionBar, Button, Chip, ChipRow, EmptyState, Group, MediaTile, Row, Search, SectionHead, Segment, Select, Table, TextAction, TileGrid, confirmSheet,
 } from '@familyadmin/shared/foundation/Design';
 import { PageFooter } from '@familyadmin/shared/foundation/DesignShell';
 import { toast } from '@familyadmin/shared/foundation/toast';
 import { useViewMode } from '@familyadmin/shared/use-view-mode';
 import { useUser } from '@familyadmin/shared/user-context';
 import { CookSessionBar } from '@/components/recipes/CookSessionBar';
-import { EditableStarRating } from '@/components/recipes/EditableStarRating';
 import { ImportSheet } from '@/components/recipes/ImportSheet';
+import { RatingButton } from '@/components/recipes/RatingButton';
 import { RecipePhoto } from '@/components/recipes/RecipePhoto';
 import { addToCookSession, removeFromCookSession, useCookSession } from '@/lib/cook-session';
 import type { CookSessionEntry } from '@/lib/cook-session';
 import { formatMinutes } from '@/lib/ingredient-groups';
+import { RATING_FILTERS, formatRating, matchesRating } from '@/lib/rating';
 import { deleteRecipe, getCompanions, getRecipes, searchRecipes, updateRecipeRating } from '@/lib/recipes';
 import type { Recipe } from '@/lib/recipes';
 
@@ -29,7 +30,8 @@ const VIEW_STORAGE_KEY = 'recipes:view';
 
 interface SavedView {
   query: string;
-  minRating: number;
+  /** Missing in views saved by older versions. */
+  rating?: string;
   selectedCategory: string;
   showAll: boolean;
   scrollY: number;
@@ -73,12 +75,13 @@ export default function RecipesPage() {
   const [showImport, setShowImport] = useState(false);
   // View & filter state
   const [viewMode, setViewMode] = useViewMode('recipes', 'table');
-  const [minRating, setMinRating] = useState<number>(0);
+  const [rating, setRating] = useState(''); // a value of RATING_FILTERS, '' = all
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [showAll, setShowAll] = useState(false);
 
   // Multiselect state
   const [selectMode, setSelectMode] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // Titles of selected recipes — a new search drops them from `recipes` while they stay selected
   const selectedTitlesRef = useRef(new Map<string, string>());
@@ -90,7 +93,7 @@ export default function RecipesPage() {
   const cookSession = useCookSession();
   const suggestions = suggestedFor(selectedIds, companions);
 
-  const hasFilters = minRating > 0 || selectedCategory !== '';
+  const hasFilters = rating !== '' || selectedCategory !== '';
   const idle = !query.trim() && !hasFilters && !showAll;
 
   // Load a page of recipes and optionally replace the current list
@@ -111,7 +114,7 @@ export default function RecipesPage() {
       console.error(err);
     } finally {
       if (replace) setLoading(false);
-      else setLoadingMore(false);
+      else { loadsMoreRef.current = false; setLoadingMore(false); }
     }
   }, []);
 
@@ -140,7 +143,7 @@ export default function RecipesPage() {
     const saved = readSavedView();
     if (saved) {
       setQuery(saved.query);
-      setMinRating(saved.minRating);
+      setRating(saved.rating ?? '');
       setSelectedCategory(saved.selectedCategory);
       setShowAll(saved.showAll);
       pendingScrollRef.current = saved.scrollY;
@@ -161,11 +164,11 @@ export default function RecipesPage() {
   }, [loading]);
 
   // Persist search, filters and scroll position for the back navigation
-  const viewRef = useRef({ query, minRating, selectedCategory, showAll, pages: nextPage });
-  viewRef.current = { query, minRating, selectedCategory, showAll, pages: nextPage };
+  const viewRef = useRef({ query, rating, selectedCategory, showAll, pages: nextPage });
+  viewRef.current = { query, rating, selectedCategory, showAll, pages: nextPage };
   useEffect(() => {
     if (restoredRef.current) writeSavedView({ ...viewRef.current, scrollY: scrollYRef.current });
-  }, [query, minRating, selectedCategory, showAll]);
+  }, [query, rating, selectedCategory, showAll]);
   useEffect(() => {
     const scroller = pageScroller();
     const onScroll = () => {
@@ -181,17 +184,25 @@ export default function RecipesPage() {
 
   // Infinite scroll: stable observer that reads latest state via ref
   const loadMoreRef = useRef<(() => void) | null>(null);
+  const loadsMoreRef = useRef(false); // set at once, unlike the state: two callers must not load the same page
   loadMoreRef.current = () => {
-    if (hasMore && !loadingMore && !loading && !isSearchMode && !idle && !error) {
+    if (hasMore && !loadingMore && !loading && !loadsMoreRef.current && !isSearchMode && !error) {
+      loadsMoreRef.current = true;
       loadPage(nextPage, false);
     }
   };
+
+  // Filters and "select all" are about all recipes, not just the pages loaded so far
+  const needsAll = hasFilters || selectMode;
+  useEffect(() => {
+    if (needsAll && !loading && !loadingMore) loadMoreRef.current?.();
+  }, [needsAll, loading, loadingMore, nextPage]);
 
   useEffect(() => {
     const el = sentinelRef.current;
     if (!el) return;
     const observer = new IntersectionObserver(
-      (entries) => { if (entries[0].isIntersecting) loadMoreRef.current?.(); },
+      (entries) => { if (entries[0].isIntersecting && !idle) loadMoreRef.current?.(); },
       { root: document.getElementById('main-content'), rootMargin: '200px' }
     );
     observer.observe(el);
@@ -212,13 +223,15 @@ export default function RecipesPage() {
     }, 300);
   }
 
-  async function handleRatingChange(id: string, rating: number | null) {
-    const previous = recipes;
-    setRecipes(prev => prev.map(r => r.id === id ? { ...r, rating } : r));
+  async function handleRatingChange(id: string, next: number | null) {
+    const previous = recipes.find(r => r.id === id)?.rating ?? null;
+    const show = (value: number | null) => setRecipes(prev => prev.map(r => r.id === id ? { ...r, rating: value } : r));
+    show(next);
     try {
-      await updateRecipeRating(id, rating);
+      await updateRecipeRating(id, next);
     } catch (err) {
-      setRecipes(previous);
+      show(previous);
+      toast('Bewertung konnte nicht gespeichert werden.');
       console.error(err);
     }
   }
@@ -273,9 +286,13 @@ export default function RecipesPage() {
     const ids = Array.from(selectedIds);
     if (ids.length === 0 || !(await confirmSheet({
       title: ids.length === 1 ? `„${selectedTitlesRef.current.get(ids[0]) ?? 'Rezept'}“ löschen?` : `${ids.length} Rezepte löschen?`,
+      text: `${ids.length === 1 ? '' : `${titleList(ids.map(id => selectedTitlesRef.current.get(id) ?? 'Rezept'))}. `}Das lässt sich nicht rückgängig machen.`,
       confirm: 'Löschen', danger: true,
     }))) return;
-    const results = await Promise.allSettled(ids.map(id => deleteRecipe(id)));
+    setDeleting(true);
+    const results: PromiseSettledResult<void>[] = [];
+    for (let i = 0; i < ids.length; i += 5) results.push(...await Promise.allSettled(ids.slice(i, i + 5).map(deleteRecipe)));
+    setDeleting(false);
     const failedIds = ids.filter((_, i) => results[i].status === 'rejected');
     setRecipes(prev => prev.filter(r => !ids.includes(r.id) || failedIds.includes(r.id)));
     removeFromCookSession(ids.filter(id => !failedIds.includes(id)));
@@ -304,20 +321,30 @@ export default function RecipesPage() {
   // Apply filters client-side to whatever is loaded
   const filteredRecipes = useMemo(() => {
     return recipes.filter(r => {
-      if (minRating > 0 && (r.rating == null || r.rating < minRating)) return false;
+      if (!matchesRating(r.rating, rating)) return false;
       if (selectedCategory) {
         const cats = r.categories ? r.categories.split(',').map(c => c.trim()) : [];
         if (!cats.includes(selectedCategory)) return false;
       }
       return true;
     });
-  }, [recipes, minRating, selectedCategory]);
+  }, [recipes, rating, selectedCategory]);
+
+  const allSelected = filteredRecipes.length > 0 && filteredRecipes.every(r => selectedIds.has(r.id));
+  function toggleSelectAll() {
+    filteredRecipes.forEach(r => selectedTitlesRef.current.set(r.id, r.title));
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      filteredRecipes.forEach(r => { if (allSelected) next.delete(r.id); else next.add(r.id); });
+      return next;
+    });
+  }
 
   const isEmpty = !loading && filteredRecipes.length === 0;
   // Start screen: empty search, no list until the user searches, filters or asks for all
 
   const categoryLine = (r: Recipe) => r.categories?.split(',').map((c) => c.trim()).filter(Boolean).join(', ');
-  const resetFilters = () => { setMinRating(0); setSelectedCategory(''); };
+  const resetFilters = () => { setRating(''); setSelectedCategory(''); };
 
   return (
     <Page title="Rezepte" actions={selectMode ? (
@@ -335,9 +362,9 @@ export default function RecipesPage() {
           <option value="">Alle</option>
           {[...new Set([...allCategories, ...(selectedCategory ? [selectedCategory] : [])])].map((cat) => <option key={cat}>{cat}</option>)}
         </Select>
-        <Select label="Bewertung" value={minRating} onChange={(e) => setMinRating(Number(e.target.value))}>
-          <option value={0}>Alle</option>
-          {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n === 5 ? '5 Sterne' : `ab ${n} ${n === 1 ? 'Stern' : 'Sternen'}`}</option>)}
+        <Select label="Bewertung" value={rating} onChange={(e) => setRating(e.target.value)}>
+          <option value="">Alle</option>
+          {RATING_FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
         </Select>
       </div>
       {error && <ErrorNote onRetry={() => (query.trim() ? runSearch(query.trim()) : loadPage(0, true))}>{error}</ErrorNote>}
@@ -363,13 +390,13 @@ export default function RecipesPage() {
             <TileGrid label="Rezepte">
               {filteredRecipes.map((r) => (
                 <MediaTile key={r.id} href={`/recipes/${r.id}`} link={appLink} ratio={4 / 3} art={<RecipePhoto url={r.photoUrl} />}
-                  title={r.title} subtitle={[r.rating && `${r.rating} von 5`, totalTime(r)].filter(Boolean).join(' · ')} />
+                  title={r.title} subtitle={[r.rating != null && `${formatRating(r.rating)} von 5`, totalTime(r)].filter(Boolean).join(' · ')} />
               ))}
             </TileGrid>
           ) : desk && !selectMode ? (
             <Table<Recipe> label="Rezepte" rows={filteredRecipes} rowKey={(r) => r.id} columns={[
               { id: 'title', head: 'Name', wrap: true, cell: (r) => <Link className="fa-name" href={`/recipes/${r.id}`}>{r.title}</Link> },
-              { id: 'rating', head: 'Bewertung', cell: (r) => <EditableStarRating rating={r.rating} onChange={(rating) => handleRatingChange(r.id, rating)} /> },
+              { id: 'rating', head: 'Bewertung', cell: (r) => <RatingButton title={r.title} rating={r.rating} onChange={(next) => handleRatingChange(r.id, next)} /> },
               { id: 'time', head: 'Zeit', drop: 1, cell: (r) => totalTime(r) ?? '' },
               { id: 'categories', head: 'Kategorien', wrap: true, cell: (r) => categoryLine(r) ?? '' },
             ]} />
@@ -380,7 +407,7 @@ export default function RecipesPage() {
                   lead={<span className="fa-thumb fa-thumb--photo"><RecipePhoto url={r.photoUrl} sizes="64px" /></span>}
                   {...(selectMode
                     ? { select: { selected: selectedIds.has(r.id), onChange: () => toggleSelectRecipe(r.id) } }
-                    : { href: `/recipes/${r.id}`, link: appLink, meta: r.rating ? `${r.rating} von 5` : undefined })} />
+                    : { href: `/recipes/${r.id}`, link: appLink, meta: r.rating != null ? formatRating(r.rating) : undefined })} />
               ))}
             </Group>
           )}
@@ -406,10 +433,15 @@ export default function RecipesPage() {
                   </ChipRow>
                 </>
               )}
-              <p>{selectedIds.size} {selectedIds.size === 1 ? 'Rezept' : 'Rezepte'} ausgewählt</p>
+              <div className="fa-line">
+                <p>{selectedIds.size} {selectedIds.size === 1 ? 'Rezept' : 'Rezepte'} ausgewählt</p>
+                {(!hasMore || isSearchMode) && filteredRecipes.length > 0 && (
+                  <TextAction onClick={toggleSelectAll}>{allSelected ? 'Auswahl aufheben' : `Alle ${filteredRecipes.length} auswählen`}</TextAction>
+                )}
+              </div>
             </div>
           )}>
-            <Button variant="danger" icon="trash" disabled={selectedIds.size === 0} onClick={handleBulkDelete}>Löschen</Button>
+            <Button variant="danger" icon="trash" busy={deleting} disabled={selectedIds.size === 0} onClick={handleBulkDelete}>Löschen</Button>
             <Button variant="primary" icon="chefHat" disabled={selectedIds.size === 0} onClick={handleStartCooking}>Kochen</Button>
           </ActionBar>
         </PageFooter>
@@ -420,4 +452,5 @@ export default function RecipesPage() {
   );
 }
 
+const titleList = (titles: string[]) => (titles.length > 8 ? `${titles.slice(0, 8).join(', ')} und ${titles.length - 8} weitere` : titles.join(', '));
 const totalTime = (r: Recipe) => formatMinutes(r.totalMinutes ?? (r.prepMinutes ?? 0) + (r.cookMinutes ?? 0));

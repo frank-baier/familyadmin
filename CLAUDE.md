@@ -106,7 +106,8 @@ Main tables use UUID PKs (`gen_random_uuid()`) and `created_at`/`updated_at` TIM
 | users | email (UNIQUE), name, password (bcrypt), role (ADMIN/MEMBER), modules, google_sub |
 | tasks | title, description, status (OPEN/IN_PROGRESS/DONE), assignee_id FK, due_date, completed_at |
 | checklist_items | task_id FK cascade, text, done, position |
-| recipes | title, servings, prep_minutes, cook_minutes, photo_url, rating, difficulty, created_by FK |
+| recipes | title, servings, prep_minutes, cook_minutes, photo_url, rating (1.0–5.0 in tenths, NULL = unrated), difficulty, created_by FK |
+| recipe_cookings | recipe_id FK cascade, cooked_on (one per recipe and day), cooked_by FK |
 | recipe_ingredients | recipe_id FK, name, amount, unit, section, position |
 | recipe_steps | recipe_id FK, text, position |
 | meal_plan | plan_date, slot (BREAKFAST/LUNCH/DINNER/SNACK), recipe_id FK |
@@ -202,7 +203,7 @@ Build every page from the design system, not from Tailwind classes:
 | Directory | Components |
 |-----------|-----------|
 | `tasks: components/tasks/` | TaskForm, ChecklistEditor, TemplateForm |
-| `recipes: components/recipes/` | RecipeForm, RecipeBody, RecipePhoto, IngredientEditor, StepEditor, RecipePicker, ImportSheet, CookSessionBar, EditableStarRating |
+| `recipes: components/recipes/` | RecipeForm, RecipeBody, RecipePhoto, IngredientEditor, StepEditor, RecipePicker, ImportSheet, CookSessionBar, RatingButton, CookingHistory |
 | `travel: components/travel/` | TripForm, TripCover, TripMap, PackingList, TransportList, DocumentsList, HighlightsList, MergeSuggestionCard |
 | `shared:` | AppShell, SessionRestorer, LoginPage, GoogleButton |
 

@@ -8,6 +8,7 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,7 +58,9 @@ public class Recipe {
     @Column(name = "total_minutes")
     private Integer totalMinutes;
 
-    private Integer rating;
+    /** 1.0 to 5.0 in tenths; null = not rated. */
+    @Column(precision = 2, scale = 1)
+    private BigDecimal rating;
 
     @Column(length = 50)
     private String difficulty;

@@ -131,7 +131,6 @@ export async function deleteRecipe(id: string): Promise<void> {
   });
 }
 
-/** Update a recipe's star rating (0–5, or null to clear) */
 /** Create (or return the existing) public share link token */
 export async function enableRecipeSharing(id: string): Promise<Recipe> {
   return apiFetch<Recipe>(`/api/recipes/${id}/share`, { method: 'POST' });
@@ -142,6 +141,7 @@ export async function disableRecipeSharing(id: string): Promise<Recipe> {
   return apiFetch<Recipe>(`/api/recipes/${id}/share`, { method: 'DELETE' });
 }
 
+/** Rate a recipe from 1.0 to 5.0 in tenths, or null to clear */
 export async function updateRecipeRating(id: string, rating: number | null): Promise<Recipe> {
   return apiFetch<Recipe>(`/api/recipes/${id}/rating`, {
     method: 'PATCH',
@@ -169,6 +169,33 @@ export async function saveCookSession(recipeIds: string[], removedIds: string[] 
     method: 'PUT',
     body: JSON.stringify({ recipeIds, removedIds }),
   });
+}
+
+// ─── Cooking history ────────────────────────────────────────────────────────
+
+export interface Cooking {
+  id: string;
+  cookedOn: string;          // "YYYY-MM-DD"
+  cookedBy: string | null;
+}
+
+/** When a recipe was cooked, latest first */
+export async function getCookings(id: string): Promise<Cooking[]> {
+  return apiFetch<Cooking[]>(`/api/recipes/${id}/cookings`);
+}
+
+/** Note that these recipes are cooked today (once per recipe and day) */
+export async function recordCookings(recipeIds: string[]): Promise<void> {
+  return apiFetch<void>('/api/recipes/cookings', { method: 'POST', body: JSON.stringify({ recipeIds }) });
+}
+
+/** Undo today's entry if it is only minutes old */
+export async function retractCooking(id: string): Promise<void> {
+  return apiFetch<void>(`/api/recipes/${id}/cookings/recent`, { method: 'DELETE' });
+}
+
+export async function deleteCooking(id: string, cookingId: string): Promise<void> {
+  return apiFetch<void>(`/api/recipes/${id}/cookings/${cookingId}`, { method: 'DELETE' });
 }
 
 // ─── Paprika Import ─────────────────────────────────────────────────────────

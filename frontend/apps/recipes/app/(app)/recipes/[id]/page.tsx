@@ -6,7 +6,8 @@ import { ErrorNote, HeadAction, LoadingRows, Page } from '@familyadmin/shared/de
 import { Banner, Button, SectionHead, TextAction, confirmSheet } from '@familyadmin/shared/foundation/Design';
 import { toast } from '@familyadmin/shared/foundation/toast';
 import { CookSessionBar } from '@/components/recipes/CookSessionBar';
-import { EditableStarRating } from '@/components/recipes/EditableStarRating';
+import { CookingHistory } from '@/components/recipes/CookingHistory';
+import { RatingButton } from '@/components/recipes/RatingButton';
 import { RecipeBody } from '@/components/recipes/RecipeBody';
 import { RecipePhoto } from '@/components/recipes/RecipePhoto';
 import {
@@ -68,6 +69,7 @@ function RecipeDetail({ id }: { id: string }) {
       setRecipe(updated);
     } catch {
       setRecipe({ ...recipe, rating: previous });
+      toast('Bewertung konnte nicht gespeichert werden.');
     }
   }
 
@@ -134,7 +136,7 @@ function RecipeDetail({ id }: { id: string }) {
       )}>
       {recipe.photoUrl && <div className="fa-photo"><RecipePhoto url={recipe.photoUrl} sizes="(max-width: 899px) 100vw, 900px" priority /></div>}
       <div className="fa-line fa-line--wrap">
-        <EditableStarRating rating={recipe.rating} onChange={handleRatingChange} size="md" />
+        <RatingButton title={recipe.title} rating={recipe.rating} onChange={handleRatingChange} />
         <Button icon={inCookSession ? 'check' : 'chefHat'} aria-pressed={inCookSession}
           onClick={() => (inCookSession ? removeFromCookSession([recipe.id]) : addWithCompanions({ id: recipe.id, title: recipe.title }))}>
           {inCookSession ? 'In der Kochsession' : 'Kochen'}
@@ -153,6 +155,7 @@ function RecipeDetail({ id }: { id: string }) {
         </section>
       )}
       <RecipeBody ingredients={recipe.ingredients} steps={recipe.steps} />
+      <CookingHistory recipeId={recipe.id} cooking={inCookSession} />
       <div className="fa-line fa-end">
         <p className="fa-quiet">Angelegt von {recipe.createdBy.name}</p>
         <Button variant="danger" size="compact" icon="trash" onClick={handleDelete}>Löschen</Button>

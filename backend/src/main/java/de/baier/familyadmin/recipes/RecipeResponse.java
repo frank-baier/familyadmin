@@ -18,7 +18,7 @@ public record RecipeResponse(
         Integer totalMinutes,
         String source,
         String sourceUrl,
-        Integer rating,
+        BigDecimal rating,
         String difficulty,
         String notes,
         String nutritionalInfo,

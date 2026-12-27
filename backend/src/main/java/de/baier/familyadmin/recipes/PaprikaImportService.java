@@ -77,7 +77,8 @@ public class PaprikaImportService {
                 .totalMinutes(parseTimeToMinutes(json.getTotalTime()))
                 .source(json.getSource())
                 .sourceUrl(json.getSourceUrl())
-                .rating(json.getRating())
+                .rating(json.getRating() == null || json.getRating() < 1 ? null // Paprika sends 0 for "not rated"
+                        : BigDecimal.valueOf(Math.min(json.getRating(), 5)))
                 .difficulty(json.getDifficulty())
                 .notes(json.getNotes())
                 .nutritionalInfo(json.getNutritionalInfo())
