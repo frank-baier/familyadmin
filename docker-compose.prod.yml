@@ -1,3 +1,4 @@
+# The app images are built by GitHub Actions; ./deploy.sh picks the version (IMAGE_TAG in .env).
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -15,7 +16,7 @@ services:
       retries: 5
 
   backend:
-    build: ./backend
+    image: ghcr.io/frank-baier/familyadmin:backend-${IMAGE_TAG:?set by deploy.sh}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -56,10 +57,7 @@ services:
       - ollama_data:/root/.ollama
 
   frontend:
-    build:
-      context: ./frontend
-      args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: ghcr.io/frank-baier/familyadmin:portal-${IMAGE_TAG:?set by deploy.sh}
     restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://backend:8080
@@ -67,21 +65,13 @@ services:
       - backend
 
   frontend-notes:
-    build:
-      context: ./frontend
-      args:
-        APP: notes
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: ghcr.io/frank-baier/familyadmin:notes-${IMAGE_TAG:?set by deploy.sh}
     restart: unless-stopped
     depends_on:
       - backend
 
   frontend-recipes:
-    build:
-      context: ./frontend
-      args:
-        APP: recipes
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: ghcr.io/frank-baier/familyadmin:recipes-${IMAGE_TAG:?set by deploy.sh}
     restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://backend:8080
@@ -89,31 +79,19 @@ services:
       - backend
 
   frontend-sport:
-    build:
-      context: ./frontend
-      args:
-        APP: sport
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: ghcr.io/frank-baier/familyadmin:sport-${IMAGE_TAG:?set by deploy.sh}
     restart: unless-stopped
     depends_on:
       - backend
 
   frontend-travel:
-    build:
-      context: ./frontend
-      args:
-        APP: travel
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: ghcr.io/frank-baier/familyadmin:travel-${IMAGE_TAG:?set by deploy.sh}
     restart: unless-stopped
     depends_on:
       - backend
 
   frontend-tasks:
-    build:
-      context: ./frontend
-      args:
-        APP: tasks
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: ghcr.io/frank-baier/familyadmin:tasks-${IMAGE_TAG:?set by deploy.sh}
     restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://backend:8080
@@ -121,21 +99,13 @@ services:
       - backend
 
   frontend-finance:
-    build:
-      context: ./frontend
-      args:
-        APP: finance
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: ghcr.io/frank-baier/familyadmin:finance-${IMAGE_TAG:?set by deploy.sh}
     restart: unless-stopped
     depends_on:
       - backend
 
   frontend-documents:
-    build:
-      context: ./frontend
-      args:
-        APP: documents
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: ghcr.io/frank-baier/familyadmin:documents-${IMAGE_TAG:?set by deploy.sh}
     restart: unless-stopped
     depends_on:
       - backend

@@ -64,18 +64,21 @@ ssh root@178.104.152.16
 cp .env.example .env
 nano .env
 
-# Build and start all services
-docker compose -f docker-compose.prod.yml up --build -d
 ```
 
-### Deploy an update (after `git pull`)
+Then deploy from your own machine (next section).
+
+### Deploy an update
+
+GitHub Actions tests every push to `main` and builds one image per service
+(`ghcr.io/frank-baier/familyadmin:<service>-<commit>`). The server only downloads them.
 
 ```bash
-git pull
-docker compose -f docker-compose.prod.yml up --build -d
+./deploy.sh            # latest commit on origin/main; waits for GitHub, needs `gh` and SSH access
+./deploy.sh <commit>   # any earlier commit that has images, to roll back
 ```
 
-Only changed services (backend / frontend) are rebuilt. The database is not touched.
+Nothing goes live if a test or build failed. Rolling back does not undo database migrations.
 
 ### Monitor running containers
 
@@ -112,7 +115,7 @@ docker compose -f docker-compose.prod.yml restart backend
 | `DATABASE_PASSWORD` | Postgres password |
 | `JWT_SECRET` | Random string, min 64 characters |
 | `APP_FRONTEND_URL` | `https://<your-domain>` (used in notification links) |
-| `NEXT_PUBLIC_API_URL` | `https://<your-domain>` (build-time, baked into frontend image) |
+| `NEXT_PUBLIC_API_URL` | `https://<your-domain>` (build-time, baked into the frontend images: repository variable in GitHub, Settings → Variables) |
 @
 ---
 

@@ -223,9 +223,10 @@ Build every page from the design system, not from Tailwind classes:
 ### Docker Compose (Production)
 
 - `pgvector/pgvector:pg16` — internal only, healthcheck on backend startup
-- `backend` — port 8080 internal, built from `./backend`
+- `backend` — port 8080 internal, image built from `./backend`
 - `ollama` — embeddings and local fallback model
-- `frontend` (portal) and `frontend-<module>` — port 3000 internal, built from `./frontend` (build args `APP`, NEXT_PUBLIC_API_URL)
+- `frontend` (portal) and `frontend-<module>` — port 3000 internal, images built from `./frontend` (build args `APP`, NEXT_PUBLIC_API_URL)
+- App images come from GitHub Actions (`.github/workflows/ci.yml`): tests, then `ghcr.io/frank-baier/familyadmin:<app>-<commit>`; the server never builds. Deploy or roll back with `./deploy.sh [commit]` from the dev machine
 - `caddy` — ports 80/443 external, auto-HTTPS, routes via Caddyfile
 
 ### Multi-Stage Dockerfiles
