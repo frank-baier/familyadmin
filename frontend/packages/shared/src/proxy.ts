@@ -19,13 +19,15 @@ export interface ProxyOptions {
   serves: string[];
   /** Extra paths reachable without login. */
   publicPaths?: string[];
+  /** Another cookie that lets visitors in (recipes: the one-year recipe session). */
+  extraSessionCookie?: string;
 }
 
 function matches(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
-export function createProxy({ serves, publicPaths = [] }: ProxyOptions) {
+export function createProxy({ serves, publicPaths = [], extraSessionCookie }: ProxyOptions) {
   const publicList = [...COMMON_PUBLIC_PATHS, ...publicPaths];
 
   return function proxy(request: NextRequest): NextResponse {
@@ -56,8 +58,11 @@ export function createProxy({ serves, publicPaths = [] }: ProxyOptions) {
       return NextResponse.redirect(new URL(module ? `/${module.key}` : '/dashboard', request.url));
     }
 
+    const maySeePages = isAuthenticated
+      || Boolean(extraSessionCookie && request.cookies.get(extraSessionCookie)?.value);
+
     // Unauthenticated user visiting a protected route → send to /login
-    if (!isAuthenticated && !publicList.some((p) => matches(pathname, p))) {
+    if (!maySeePages && !publicList.some((p) => matches(pathname, p))) {
       const loginUrl = new URL('/login', request.url);
       loginUrl.searchParams.set('next', pathname);
       return NextResponse.redirect(loginUrl);

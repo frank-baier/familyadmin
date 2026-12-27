@@ -41,7 +41,7 @@ export interface Recipe {
   categories: string | null;
   photoUrl: string | null;
   shareToken: string | null;
-  createdBy: User;
+  createdBy: Pick<User, 'id' | 'name'>;
   ingredients: RecipeIngredient[];
   steps: RecipeStep[];
   createdAt: string;   // ISO datetime string

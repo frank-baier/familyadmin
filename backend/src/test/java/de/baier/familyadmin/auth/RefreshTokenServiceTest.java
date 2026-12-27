@@ -48,7 +48,7 @@ class RefreshTokenServiceTest {
     }
 
     @Test
-    void deviceKeepsItsKeyAndItsYearStartsAgain() {
+    void deviceKeepsItsKeyAndItsWeekStartsAgain() {
         String key = service.issue(user);
         db.get(RefreshTokenService.hash(key)).setExpiresAt(Instant.now().plusSeconds(60));
 
@@ -57,7 +57,7 @@ class RefreshTokenServiceTest {
         assertThat(service.renew(List.of(key)).orElseThrow().user().getId()).isEqualTo(user.getId());
 
         assertThat(db.get(RefreshTokenService.hash(key)).getExpiresAt())
-                .isAfter(Instant.now().plus(Duration.ofDays(364)));
+                .isBetween(Instant.now().plus(Duration.ofDays(6)), Instant.now().plus(Duration.ofDays(7)));
     }
 
     @Test

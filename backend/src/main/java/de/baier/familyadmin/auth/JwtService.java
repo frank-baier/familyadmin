@@ -33,11 +33,21 @@ public class JwtService {
     }
 
     public String generateAccessToken(User user) {
+        return sign(user, null);
+    }
+
+    /** Access token of a recipe session: only good for what {@link RecipesScope} allows. */
+    public String generateRecipesToken(User user) {
+        return sign(user, RecipesScope.CLAIM);
+    }
+
+    private String sign(User user, String scope) {
         try {
             JWSSigner signer = new MACSigner(secretKey);
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
                     .subject(user.getEmail())
-                    .claim("role", user.getRole().name())
+                    .claim("role", scope == null ? user.getRole().name() : null)
+                    .claim("scope", scope)
                     .claim("name", user.getName())
                     .claim("userId", user.getId().toString())
                     .issueTime(new Date())
@@ -67,9 +77,5 @@ public class JwtService {
             log.debug("JWT validation failed: {}", e.getMessage());
             return Optional.empty();
         }
-    }
-
-    public Optional<String> extractEmail(String token) {
-        return validateToken(token).map(JWTClaimsSet::getSubject);
     }
 }

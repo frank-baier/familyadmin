@@ -16,7 +16,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * One sign-in per device, valid for a year from its last use.
+ * One sign-in per device for all apps, valid for a week from its last use. The recipes stay open
+ * longer, see {@link RecipeSessionService}.
  *
  * A device keeps its key: exchanging it on every use would sign the device out whenever a
  * response is lost on bad Wi-Fi, or when several apps sharing the cookie refresh at once.
@@ -27,7 +28,7 @@ import java.util.Optional;
 @Transactional
 public class RefreshTokenService {
 
-    public static final int REFRESH_TTL_SECONDS = 365 * 24 * 60 * 60;
+    public static final int REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60;
 
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtService jwtService;
@@ -47,7 +48,7 @@ public class RefreshTokenService {
     /**
      * The session of the first valid key among {@code candidates} (a browser can send more than
      * one refresh_token cookie while host-only cookies are migrated to the shared domain).
-     * Its year starts again.
+     * Its week starts again.
      */
     public Optional<Session> renew(List<String> candidates) {
         Instant now = Instant.now();

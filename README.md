@@ -132,7 +132,7 @@ Single-domain path routing — no CORS issues between frontend and backend.
 ### Auth
 
 - Login returns a short-lived JWT (15 min) in the response body
-- An HttpOnly refresh cookie is set alongside it; each device stays signed in for a year from its last use
+- An HttpOnly refresh cookie is set alongside it; it lasts a week from its last use; the recipes app alone stays signed in for a year per device
 - The frontend stores the access token in memory only (no localStorage)
 - `apiFetch()` auto-refreshes on 401 responses
 - Logout invalidates the refresh token JTI in the database

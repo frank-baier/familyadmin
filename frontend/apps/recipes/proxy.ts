@@ -4,6 +4,7 @@ import { createProxy } from '@familyadmin/shared/proxy';
 export const proxy = createProxy({
   serves: ['recipes'],
   publicPaths: ['/share'],
+  extraSessionCookie: 'recipes_session',
 });
 
 export const config = {

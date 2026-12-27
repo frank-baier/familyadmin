@@ -1,6 +1,6 @@
 package de.baier.familyadmin.recipes;
 
-import de.baier.familyadmin.user.UserResponse;
+import de.baier.familyadmin.user.User;
 
    
 import java.math.BigDecimal;
@@ -25,12 +25,19 @@ public record RecipeResponse(
         String categories,
         String photoUrl,
         String shareToken,
-        UserResponse createdBy,
+        Creator createdBy,
         List<IngredientResponse> ingredients,
         List<StepResponse> steps,
         Instant createdAt,
         Instant updatedAt
 ) {
+    /** Name only: recipes are also shown to devices without a full sign-in. */
+    public record Creator(UUID id, String name) {
+        public static Creator from(User user) {
+            return new Creator(user.getId(), user.getName());
+        }
+    }
+
     public record IngredientResponse(UUID id, String name, BigDecimal amount, String unit, int position, String section) {
         public static IngredientResponse from(RecipeIngredient i) {
             return new IngredientResponse(i.getId(), i.getName(), i.getAmount(), i.getUnit(), i.getPosition(), i.getSection());
@@ -64,7 +71,7 @@ public record RecipeResponse(
                 recipe.getCategories(),
                 photoUrl,
                 recipe.getShareToken(),
-                UserResponse.from(recipe.getCreatedBy()),
+                Creator.from(recipe.getCreatedBy()),
                 recipe.getIngredients().stream().map(IngredientResponse::from).toList(),
                 recipe.getSteps().stream().map(StepResponse::from).toList(),
                 recipe.getCreatedAt(),

@@ -4,6 +4,7 @@
  * - Includes Authorization Bearer header when token available
  * - Sets credentials: 'include' for HttpOnly cookie (refresh token)
  * - Auto-refresh on 401, retries once
+ * - Recipes host: falls back to the one-year recipe session (recipes only)
  */
 
 import { loginUrlForCurrentPage } from './login-redirect';
@@ -25,16 +26,21 @@ let _refreshPromise: Promise<RefreshResult> | null = null;
 /** 'offline': the server could not be asked — the sign-in may still be valid. */
 type RefreshResult = 'ok' | 'expired' | 'offline';
 
+// The token comes from a recipe session: anything but the recipes needs the normal sign-in
+let _recipesOnly = false;
+
 export function getAccessToken(): string | null {
   return _accessToken;
 }
 
 export function setAccessToken(token: string): void {
   _accessToken = token;
+  _recipesOnly = false;
 }
 
 export function clearAccessToken(): void {
   _accessToken = null;
+  _recipesOnly = false;
 }
 
 export class ApiError extends Error {
@@ -190,7 +196,11 @@ function redirectToLogin(): void {
 async function retryAfterRefresh(request: () => Promise<Response>): Promise<Response> {
   const result = await tryRefresh();
   if (result === 'offline') throw new ApiError(503, 'Keine Verbindung zum Server.');
-  if (result === 'ok') return request();
+  if (result === 'ok') {
+    const response = await request();
+    // A recipe session is refused (401) for everything that needs the normal sign-in
+    if (response.status !== 401 || !_recipesOnly) return response;
+  }
   redirectToLogin();
   throw new ApiError(401, 'Bitte neu anmelden.');
 }
@@ -204,7 +214,11 @@ function tryRefresh(): Promise<RefreshResult> {
 
   _refreshPromise = (async () => {
     try {
-      return await requestToken();
+      const result = await requestToken('/api/auth/refresh');
+      if (result !== 'expired' || parseHost(window.location.host).module?.key !== 'recipes') return result;
+      const recipes = await requestToken('/api/auth/recipes/refresh');
+      _recipesOnly = recipes === 'ok';
+      return recipes;
     } finally {
       _refreshPromise = null;
     }
@@ -213,9 +227,9 @@ function tryRefresh(): Promise<RefreshResult> {
   return _refreshPromise;
 }
 
-async function requestToken(): Promise<RefreshResult> {
+async function requestToken(path: string): Promise<RefreshResult> {
   try {
-    const response = await fetch(`${API_BASE}/api/auth/refresh`, {
+    const response = await fetch(`${API_BASE}${path}`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
