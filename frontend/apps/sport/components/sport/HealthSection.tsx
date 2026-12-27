@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatDay } from '@familyadmin/shared/design/format';
 import { ErrorNote } from '@familyadmin/shared/design/Page';
 import {
-  Button, ButtonRow, Disclosure, IconButton, SectionHead, Spark, Status, TextAction, confirmSheet,
+  Banner, Button, ButtonRow, Disclosure, IconButton, SectionHead, Spark, Status, Table, TextAction, confirmSheet,
 } from '@familyadmin/shared/foundation/Design';
 import { toast } from '@familyadmin/shared/foundation/toast';
 import type { HealthDaily, HealthToken } from '@/lib/health';
@@ -94,6 +94,22 @@ export function HealthSection() {
   );
 }
 
+/** Health type, statistic and JSON key for the shortcut instructions (keys: backend HealthMetric). */
+interface ShortcutValue { type: string; stat: string; key: string }
+const SHORTCUT_VALUES: ShortcutValue[] = [
+  { type: 'Schritte', stat: 'Summe', key: 'steps' },
+  { type: 'Aktivitätsenergie', stat: 'Summe', key: 'active_energy_kcal' },
+  { type: 'Strecke (Gehen und Laufen)', stat: 'Summe', key: 'walking_distance_km' },
+  { type: 'Treppensteigen', stat: 'Summe', key: 'flights_climbed' },
+  { type: 'Ruheherzfrequenz', stat: 'Durchschnitt', key: 'resting_hr' },
+  { type: 'Herzfrequenzvariabilität', stat: 'Durchschnitt', key: 'hrv_ms' },
+  { type: 'Schlaf', stat: 'Summe der Dauer', key: 'sleep_hours' },
+  { type: 'Trainingsminuten', stat: 'Summe', key: 'exercise_minutes' },
+  { type: 'Gewicht', stat: 'Neueste', key: 'weight_kg' },
+  { type: 'Körperfettanteil', stat: 'Neueste', key: 'body_fat_pct' },
+  { type: 'Cardiofitness', stat: 'Durchschnitt', key: 'vo2max' },
+];
+
 function HealthSyncSetup({ onChanged }: { onChanged: () => void }) {
   const [status, setStatus] = useState<HealthToken | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
@@ -172,18 +188,81 @@ function HealthSyncSetup({ onChanged }: { onChanged: () => void }) {
         )}
       </div>
       <Disclosure title="3. Kurzbefehl einrichten">
-        <ol className="fa-steps">
-            <li>App <b>Kurzbefehle</b> → neuer Kurzbefehl „FamilyAdmin Health“.</li>
-            <li>Je Wert: <b>Health-Beispiele suchen</b> (Typ z. B. Schritte, Startdatum „ist gestern“) → <b>Statistik berechnen</b> (Summe für Schritte/Energie/Minuten, Durchschnitt für Ruhepuls/HRV, für Gewicht „Neueste“ und Limit 1).</li>
-            <li><b>Datum formatieren</b>: gestern, benutzerdefiniert <code>yyyy-MM-dd</code>.</li>
-            <li><b>Wörterbuch</b> mit <code>date</code> und den Werten: <code>steps</code>, <code>active_energy_kcal</code>, <code>exercise_minutes</code>, <code>walking_distance_km</code>, <code>flights_climbed</code>, <code>resting_hr</code>, <code>hrv_ms</code>, <code>vo2max</code>, <code>sleep_hours</code> (oder <code>sleep_minutes</code>), <code>weight_kg</code>, <code>body_fat_pct</code>. Alle optional.</li>
-            <li><b>Inhalte von URL abrufen</b>: URL oben, Methode POST, Header <code>X-Health-Token</code>, Hauptteil JSON → das Wörterbuch.</li>
-            <li>Tab <b>Automation</b> → <b>Tageszeit</b> (z. B. 9:00, täglich) → „Sofort ausführen“. Optional eine zweite Automation, z. B. beim Öffnen einer oft genutzten App.</li>
+        <div className="ds-stack">
+          <Banner tone="positive">
+            Am einfachsten: den fertigen Kurzbefehl „FamilyAdmin Health“ per AirDrop übernehmen, beim Import den Token
+            einfügen und bei Schritt 5 weitermachen.
+          </Banner>
+          <p className="ds-muted">Selbst bauen geht so, <b>ein</b> Kurzbefehl reicht für alle Werte:</p>
+          <ol className="fa-steps">
+            <li>
+              <b>Zeitraum festlegen.</b> App <b>Kurzbefehle</b> → <b>+</b>. Mit <b>Datum anpassen</b> den Tagesanfang von
+              heute holen, dann mit einer zweiten Aktion 1 Tag abziehen (= Beginn gestern). Diesen Wert mit{' '}
+              <b>Datum formatieren</b> als <code>yyyy-MM-dd</code> ausgeben.
+            </li>
+            <li>
+              <b>Pro Wert diese Aktionen untereinander anlegen</b> (gedrückt halten → Duplizieren spart Arbeit):{' '}
+              <b>Health-Messungen suchen</b> (Typ wählen, Startdatum zwischen Beginn gestern und Beginn heute, in{' '}
+              <b>allen Health-Messungen</b> suchen, nicht im Ergebnis der vorigen Aktion) → <b>Zählen</b> →{' '}
+              <b>Wenn</b> Anzahl größer als 0 → darin <b>Statistik berechnen</b> und das Ergebnis mit{' '}
+              <b>Variable festlegen</b> speichern. So werden Tage ohne Messung übersprungen.
+            </li>
           </ol>
-        <p className="fa-quiet">
-            iOS gibt Health-Daten nur bei entsperrtem iPhone frei. Wähle eine Zeit, zu der du das Telefon meist nutzt. Mehrfaches Senden desselben Tages überschreibt nur, nichts wird doppelt gezählt.
-            Mehrere Tage auf einmal: <code>{'{"days":[{"date":…},…]}'}</code>.
+          <Table<ShortcutValue> label="Werte für den Kurzbefehl" rows={SHORTCUT_VALUES} rowKey={(v) => v.key} columns={[
+            { id: 'type', head: 'Typ', cell: (v) => v.type },
+            { id: 'stat', head: 'Statistik', cell: (v) => v.stat, width: 'medium' },
+            { id: 'key', head: 'Schlüssel', cell: (v) => <code>{v.key}</code>, width: 'medium' },
+          ]} />
+          <p className="fa-quiet">
+            Alle Werte sind optional. „Neueste“: nach Startdatum sortieren, neueste zuerst, Limit 1. Schlaf geht auch als{' '}
+            <code>sleep_minutes</code>; nur echte Schlafphasen addieren, ohne „Wach“ und „Im Bett“.
           </p>
+          <ol className="fa-steps" start={3}>
+            <li>
+              <b>Senden.</b> <b>Inhalte von URL abrufen</b>: URL oben, Methode POST, Header <code>X-Health-Token</code> mit
+              deinem Token, Haupttext JSON. Die Felder direkt dort anlegen, jeweils als Text: <code>date</code> (formatiertes
+              Datum) und die Schlüssel aus der Tabelle mit ihrer Variable.
+            </li>
+            <li>
+              <b>Unsichere Werte zuletzt.</b> Meldet iOS schon bei der Suche einen Fehler, bricht der ganze Kurzbefehl ab.
+              Trainingsminuten, Gewicht, Körperfett und Cardiofitness deshalb erst nach dem ersten Senden abfragen und einzeln
+              mit <code>date</code> senden. Was du nicht erfasst, weglassen.
+            </li>
+            <li>
+              <b>Erlauben und testen.</b> Einstellungen → Apps → Kurzbefehle → Erweitert →{' '}
+              <b>Teilen großer Datenmengen erlauben</b>. „Ausführen von Skripten“ ist nicht nötig. Kurzbefehl mit ▶ starten
+              und die Fragen zu Health und zur Adresse mit <b>Immer erlauben</b> bestätigen. Die Antwort{' '}
+              <code>{'{"saved":7,"warnings":[]}'}</code> nennt die Zahl der gespeicherten Werte.
+            </li>
+            <li>
+              <b>Automatisch ausführen.</b> Tab <b>Automation</b> → <b>+</b> → <b>Tageszeit</b> (z. B. 9:00, täglich) →{' '}
+              <b>Sofort ausführen</b> → diesen Kurzbefehl wählen. Optional eine zweite Automation, z. B. beim Öffnen einer
+              oft genutzten App.
+            </li>
+          </ol>
+          <p className="fa-quiet">
+            iOS gibt Health-Daten nur bei entsperrtem iPhone frei: eine Zeit wählen, zu der du das Telefon meist nutzt.
+            Mehrfaches Senden desselben Tages überschreibt nur, nichts wird doppelt gezählt. Mehrere Tage auf einmal:{' '}
+            <code>{'{"days":[{"date":…},…]}'}</code>.
+          </p>
+        </div>
+      </Disclosure>
+      <Disclosure title="Wenn etwas nicht stimmt">
+        <ul className="fa-steps" style={{ listStyle: 'disc' }}>
+          <li>
+            <b>Kein Abgleich:</b> Läuft die Automation, während das iPhone gesperrt ist, kommen keine Health-Daten. In der
+            App Kurzbefehle unter Automation prüfen, ob „Sofort ausführen“ an ist.
+          </li>
+          <li>
+            <b>Ein Wert fehlt:</b> In der Health-App prüfen, ob es für gestern eine Messung gibt. Falls ja, den Typ in der
+            Suche neu auswählen und die Freigabe prüfen (Einstellungen → Datenschutz &amp; Sicherheit → Health → Kurzbefehle).
+          </li>
+          <li><b>Cardiofitness (VO₂max)</b> misst die Apple Watch nur beim Gehen, Laufen oder Wandern im Freien, nicht täglich.</li>
+          <li>
+            <b>Schritte oder Strecke zu hoch:</b> iPhone und Apple Watch werden doppelt gezählt. In der Suche den Filter
+            „Quelle“ auf die Apple Watch setzen.
+          </li>
+        </ul>
       </Disclosure>
     </div>
   );
