@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-/** Password login is the admins' emergency access only; members sign in with Google. */
+/** Password login is the admins' emergency access only (with TOTP); members sign in with Google. */
 class AuthControllerPasswordLoginTest {
 
     private final AuthenticationManager authManager = mock(AuthenticationManager.class);
@@ -31,6 +31,7 @@ class AuthControllerPasswordLoginTest {
     private final RefreshTokenService refreshTokens = mock(RefreshTokenService.class);
     private final LoginThrottle throttle = mock(LoginThrottle.class);
     private final GoogleLoginService google = mock(GoogleLoginService.class);
+    private final TotpService totp = mock(TotpService.class);
     private AuthController controller;
 
     @BeforeEach
@@ -38,10 +39,11 @@ class AuthControllerPasswordLoginTest {
         controller = newController(Map.of(
                 AuthenticationManager.class, authManager, JwtService.class, jwtService,
                 RefreshTokenService.class, refreshTokens, LoginThrottle.class, throttle,
-                GoogleLoginService.class, google));
+                GoogleLoginService.class, google, TotpService.class, totp));
         ReflectionTestUtils.setField(controller, "cookieDomain", "");
         when(refreshTokens.issue(any())).thenReturn(UUID.randomUUID().toString());
         when(jwtService.generateAccessToken(any())).thenReturn("jwt");
+        when(totp.checkLogin(any(), any())).thenReturn(TotpService.Gate.OK);
     }
 
     /** Builds the controller with the given mocks and a plain mock for any other dependency. */
@@ -76,7 +78,7 @@ class AuthControllerPasswordLoginTest {
         User admin = user(Role.ADMIN);
         passwordIsCorrectFor(admin);
 
-        var response = controller.login(new LoginRequest(admin.getEmail(), "secret"),
+        var response = controller.login(new LoginRequest(admin.getEmail(), "secret", null),
                 new MockHttpServletRequest(), new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -89,7 +91,7 @@ class AuthControllerPasswordLoginTest {
         passwordIsCorrectFor(member);
         var httpResponse = new MockHttpServletResponse();
 
-        assertThatThrownBy(() -> controller.login(new LoginRequest(member.getEmail(), "secret"),
+        assertThatThrownBy(() -> controller.login(new LoginRequest(member.getEmail(), "secret", null),
                 new MockHttpServletRequest(), httpResponse))
                 .isInstanceOf(BadCredentialsException.class);
 
@@ -103,7 +105,7 @@ class AuthControllerPasswordLoginTest {
     void wrongPasswordStillCountsAsFailure() {
         when(authManager.authenticate(any())).thenThrow(new BadCredentialsException("bad"));
 
-        assertThatThrownBy(() -> controller.login(new LoginRequest("x@example.de", "nope"),
+        assertThatThrownBy(() -> controller.login(new LoginRequest("x@example.de", "nope", null),
                 new MockHttpServletRequest(), new MockHttpServletResponse()))
                 .isInstanceOf(BadCredentialsException.class);
 
@@ -116,5 +118,61 @@ class AuthControllerPasswordLoginTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         verify(google, never()).unlink(any());
+    }
+
+    @Test
+    void adminWithTotpIsAskedForTheCodeWithoutBeingSignedIn() {
+        User admin = user(Role.ADMIN);
+        passwordIsCorrectFor(admin);
+        when(totp.checkLogin(admin, null)).thenReturn(TotpService.Gate.CODE_REQUIRED);
+        var httpResponse = new MockHttpServletResponse();
+
+        var response = controller.login(new LoginRequest(admin.getEmail(), "secret", null),
+                new MockHttpServletRequest(), httpResponse);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(((Map<?, ?>) response.getBody()).get("totpRequired")).isEqualTo(true);
+        verify(refreshTokens, never()).issue(any());
+        verify(throttle, never()).recordSuccess(any());
+        assertThat(httpResponse.getHeaders("Set-Cookie")).isEmpty();
+    }
+
+    @Test
+    void wrongCodeIsAFailedLogin() {
+        User admin = user(Role.ADMIN);
+        passwordIsCorrectFor(admin);
+        when(totp.checkLogin(admin, "000000")).thenReturn(TotpService.Gate.INVALID_CODE);
+
+        assertThatThrownBy(() -> controller.login(new LoginRequest(admin.getEmail(), "secret", "000000"),
+                new MockHttpServletRequest(), new MockHttpServletResponse()))
+                .isInstanceOf(BadCredentialsException.class);
+
+        verify(throttle).recordFailure(eq(admin.getEmail()), any());
+        verify(refreshTokens, never()).issue(any());
+    }
+
+    @Test
+    void adminWithoutTotpAfterTheTransitionIsSentToSetUp() {
+        User admin = user(Role.ADMIN);
+        passwordIsCorrectFor(admin);
+        when(totp.checkLogin(admin, null)).thenReturn(TotpService.Gate.SETUP_REQUIRED);
+
+        var response = controller.login(new LoginRequest(admin.getEmail(), "secret", null),
+                new MockHttpServletRequest(), new MockHttpServletResponse());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(((Map<?, ?>) response.getBody()).get("totpSetupRequired")).isEqualTo(true);
+        verify(refreshTokens, never()).issue(any());
+    }
+
+    @Test
+    void memberNeverReachesTheSecondFactor() {
+        User member = user(Role.MEMBER);
+        passwordIsCorrectFor(member);
+
+        assertThatThrownBy(() -> controller.login(new LoginRequest(member.getEmail(), "secret", "123456"),
+                new MockHttpServletRequest(), new MockHttpServletResponse()))
+                .isInstanceOf(BadCredentialsException.class);
+        verify(totp, never()).checkLogin(any(), any());
     }
 }

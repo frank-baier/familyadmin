@@ -48,6 +48,7 @@ public class AuthController {
     private final RecipeSessionService recipeSessionService;
     private final LoginThrottle loginThrottle;
     private final GoogleLoginService googleLoginService;
+    private final TotpService totpService;
 
     /**
      * Domain the refresh cookie is shared across (e.g. "admin.baier-family.de" makes it
@@ -61,7 +62,7 @@ public class AuthController {
 
     @PostMapping("/login")
     @Transactional
-    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request,
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request,
                                                HttpServletRequest httpRequest,
                                                HttpServletResponse response) {
         String ip = ClientIp.of(httpRequest);
@@ -84,6 +85,22 @@ public class AuthController {
         } catch (AuthenticationException e) {
             loginThrottle.recordFailure(request.email(), ip);
             throw e;
+        }
+        // Second factor (TOTP or backup code) for the admins' password emergency access.
+        switch (totpService.checkLogin(user, request.code())) {
+            case CODE_REQUIRED -> {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("totpRequired", true,
+                        "error", "Bitte den 6-stelligen Code aus deiner Authenticator-App eingeben."));
+            }
+            case SETUP_REQUIRED -> {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("totpSetupRequired", true,
+                        "error", "Der Notzugang braucht einen zweiten Faktor. Melde dich mit Google an und richte ihn im Profil ein."));
+            }
+            case INVALID_CODE -> {
+                loginThrottle.recordFailure(request.email(), ip);
+                throw new BadCredentialsException("Invalid second factor");
+            }
+            case OK -> { }
         }
         loginThrottle.recordSuccess(request.email());
         String jti = refreshTokenService.issue(user);

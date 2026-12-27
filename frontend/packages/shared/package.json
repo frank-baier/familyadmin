@@ -32,7 +32,8 @@
     "./design/links": "./src/design/links.tsx",
     "./design/module-look": "./src/design/module-look.ts",
     "./design/Page": "./src/design/Page.tsx",
-    "./design/scroll": "./src/design/scroll.ts"
+    "./design/scroll": "./src/design/scroll.ts",
+    "./totp": "./src/totp.ts"
   },
   "peerDependencies": {
     "next": "16.2.1",

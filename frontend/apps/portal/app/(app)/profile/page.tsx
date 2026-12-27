@@ -12,6 +12,7 @@ import {
 import { toast } from '@familyadmin/shared/foundation/toast';
 import { GoogleButton } from '@familyadmin/shared/GoogleButton';
 import { useUser } from '@familyadmin/shared/user-context';
+import { TotpSettings } from '@/components/profile/TotpSettings';
 
 export default function ProfilePage() {
   const { user, setUser } = useUser();
@@ -106,6 +107,9 @@ export default function ProfilePage() {
           )}
         </div>
       </section>
+
+      {/* Second factor for the admin password emergency access */}
+      {isAdmin && <TotpSettings />}
 
       <section>
         <SectionHead title="Mehr" />

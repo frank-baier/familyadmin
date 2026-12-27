@@ -3,27 +3,41 @@
 import { useActionState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { login, loginWithGoogle } from './auth';
+import { loginWithGoogle } from './auth';
 import { ApiError } from './api';
 import { Banner, Button, Field, Icon } from './foundation/Design';
 import { Logo } from './foundation/DesignShell';
 import { GoogleButton } from './GoogleButton';
 import { resolveAfterLogin } from './login-redirect';
+import { loginWithPassword, secondFactorNeed } from './totp';
 
-interface LoginState { error?: string; success?: boolean; }
+interface LoginState {
+  error?: string;
+  success?: boolean;
+  /** Password was right; the second step asks for the TOTP or backup code (kept only in memory). */
+  needCode?: { email: string; password: string };
+}
 const initialState: LoginState = {};
 
-async function loginAction(_prev: LoginState, formData: FormData): Promise<LoginState> {
-  const email = formData.get('email') as string;
-  const password = formData.get('password') as string;
+async function loginAction(prev: LoginState, formData: FormData): Promise<LoginState> {
+  const email = (prev.needCode?.email ?? formData.get('email')) as string;
+  const password = (prev.needCode?.password ?? formData.get('password')) as string;
+  const code = (formData.get('code') as string | null)?.trim() || undefined;
   if (!email || !password) return { error: 'Bitte E-Mail und Passwort eingeben.' };
+  if (prev.needCode && !code) return { needCode: prev.needCode, error: 'Bitte den Code eingeben.' };
   try {
-    await login(email, password);
+    await loginWithPassword(email, password, code);
     return { success: true };
   } catch (e) {
     if (e instanceof ApiError && e.status === 429) {
       return { error: 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.' };
     }
+    const need = secondFactorNeed(e);
+    if (need === 'code') return { needCode: { email, password } };
+    if (need === 'setup') {
+      return { error: 'Der Notzugang braucht jetzt einen zweiten Faktor. Melde dich mit Google an und richte ihn im Profil ein.' };
+    }
+    if (prev.needCode) return { needCode: prev.needCode, error: 'Der Code stimmt nicht. Bitte den aktuellen Code eingeben.' };
     return { error: 'Ungültige E-Mail oder falsches Passwort. Bitte erneut versuchen.' };
   }
 }
@@ -82,10 +96,18 @@ export function LoginPage() {
       {/* Password form: admins only */}
       {showPassword ? (
         <form action={action} className="ds-stack">
-          <Field label="E-Mail" name="email" type="email" autoComplete="email" required disabled={pending} placeholder="du@beispiel.com" />
-          <Field label="Passwort" name="password" type="password" autoComplete="current-password" required disabled={pending}
-            help="Nur für Admins." />
-          <Button variant="primary" type="submit" block busy={pending}>Anmelden</Button>
+          {state.needCode ? (
+            <Field label="Code aus der Authenticator-App" name="code" inputMode="numeric" autoComplete="one-time-code"
+              autoFocus required disabled={pending} placeholder="123456"
+              help="Oder einen der ausgedruckten Backup-Codes (z. B. abcd-ef23)." />
+          ) : (
+            <>
+              <Field label="E-Mail" name="email" type="email" autoComplete="email" required disabled={pending} placeholder="du@beispiel.com" />
+              <Field label="Passwort" name="password" type="password" autoComplete="current-password" required disabled={pending}
+                help="Nur für Admins." />
+            </>
+          )}
+          <Button variant="primary" type="submit" block busy={pending}>{state.needCode ? 'Bestätigen' : 'Anmelden'}</Button>
         </form>
       ) : (
         <Button variant="quiet" block onClick={() => setShowPassword(true)}>Admin-Notzugang mit Passwort</Button>

@@ -7,7 +7,9 @@ Stand 2026-12. Was schon im Code steckt:
 | Login-Sperre: 5 Fehlversuche pro E-Mail bzw. 20 pro IP in 15 Min → 429 | live |
 | API-Key der Mac-Skripte in konstanter Zeit verglichen | live |
 | **Mit Google anmelden** (nur bestehende Benutzer, nie Neuanlage) | im Code; `GOOGLE_CLIENT_ID` auf dem Server eingetragen (2026-12-26) |
-| Security-Header in Caddy (HSTS, nosniff, Frame-/Referrer-Policy) | im Caddyfile, wirkt nach Caddy-Neustart |
+| Security-Header in Caddy (HSTS, nosniff, volle CSP, COOP, Permissions-Policy) + Zugriffsprotokoll | live (2026-12-27) |
+| **Passwort-Login nur für Admins** (Notzugang), alle anderen nur mit Google | live (2026-12-27) |
+| **Zweiter Faktor (TOTP) für den Admin-Notzugang**, siehe Abschnitt 6 | Pflicht ab `ADMIN_TOTP_REQUIRED_FROM` (Standard 2027-01-31) |
 
 ## 1. Google-OAuth-Client anlegen (einmalig, ca. 10 Min)
 
@@ -62,19 +64,20 @@ gebaut werden: Sie fragen die Client ID beim Laden über `/api/auth/google/confi
 
 - **Google-Adresse = App-Adresse:** Einfach „Mit Google anmelden“ klicken. Beim ersten Mal wird das
   Konto automatisch verknüpft, sofern Google die Adresse bestätigt hat.
-- **Andere Google-Adresse** (z. B. App `…@gmx.ch`, Google `…@gmail.com`): einmal mit Passwort
-  anmelden → *Profil* → **Anmeldung mit Google** → mit Google fortfahren. Ab dann zählt die feste
-  Google-Konto-ID, nicht mehr die Adresse.
+- **Andere Google-Adresse** (z. B. App `…@gmx.ch`, Google `…@gmail.com`): solange noch angemeldet,
+  *Profil* → **Anmeldung mit Google** → mit Google fortfahren. Ab dann zählt die feste
+  Google-Konto-ID, nicht mehr die Adresse. Wer nicht mehr angemeldet ist: Der Admin trägt unter
+  *Admin → Benutzer* die Google-Adresse als App-Adresse ein.
 - Unbekannte Google-Konten werden abgewiesen. Neue Benutzer legt weiter nur der Admin an.
-- Verknüpfung aufheben: *Profil* → „Verknüpfung aufheben“.
+- Verknüpfung aufheben: *Profil* → „Verknüpfung aufheben“ (nur Admins; Mitglieder würden sich sonst aussperren).
 
 Die Sicherheit hängt jetzt am Google-Konto: Dort **2-Faktor-Anmeldung** einschalten
 (<https://myaccount.google.com/signinoptions/two-step-verification>), am besten mit Passkey oder der
 Google-App.
 
-Der Passwort-Login bleibt vorerst bestehen, als Ausweg für Personen ohne Google-Konto. Wer Google
-nutzt, sollte trotzdem ein langes, zufälliges Passwort haben (Passwort-Manager); die Login-Sperre
-bremst Rateversuche.
+Mit Passwort kommen seit 2026-12-27 nur noch **Admins** rein (Notzugang, kleiner Link auf der
+Login-Seite). Mitglieder mit richtigem Passwort bekommen dieselbe Antwort wie bei einem falschen;
+der Versuch zählt für die Login-Sperre.
 
 ## 4. Hetzner-Firewall (5 Min)
 
@@ -98,19 +101,46 @@ Backup-Mail der Synology kommt am nächsten Tag.
 
 ## 5. Security-Header aktivieren
 
-Die Header stehen im Caddyfile. Damit Caddy neu lädt, ohne Finance zu verlieren, muss der
-Finance-Block (`{$FINANCE_DOMAIN}`, bisher nur lokal) mit committet sein. Danach auf dem Server:
+Die Header stehen im Caddyfile und sind seit 2026-12-27 aktiv. Nach jeder Änderung am Caddyfile
+Caddy **neu starten**: Die Datei ist als einzelne Datei eingehängt, nach `git pull` sieht der laufende
+Container sonst weiter die alte Fassung (auch `caddy reload` liest die alte).
 
 ```bash
-docker compose -f docker-compose.prod.yml exec caddy caddy reload --config /etc/caddy/Caddyfile
+docker compose -f docker-compose.prod.yml restart caddy
 ```
+
+Zugriffsprotokoll: `docker compose -f docker-compose.prod.yml exec caddy tail -f /data/access.log`
 
 **Test:** `curl -sI https://admin.baier-family.de | grep -i strict-transport` zeigt den Header.
 
+## 6. Zweiter Faktor (TOTP) für den Admin-Notzugang
+
+Einrichten: mit Google anmelden → *Profil* → **Zweiter Faktor für den Notzugang** → Einrichten →
+„In Passwörter hinzufügen“ (iPhone/Mac) oder den Schlüssel von Hand eingeben → Code bestätigen →
+die **10 Backup-Codes** ausdrucken (jeder gilt einmal statt des 6-stelligen Codes).
+
+- Login mit Passwort fragt danach den Code ab. Ein Code gilt nur einmal, falsche Codes zählen für
+  die Login-Sperre.
+- Bis `ADMIN_TOTP_REQUIRED_FROM` (Standard 2027-01-31, Umgebungsvariable des Backends) geht der
+  Notzugang noch ohne Code; danach nur mit.
+- Ausschalten und neue Backup-Codes nur mit gültigem Code.
+- Das Geheimnis liegt AES-GCM-verschlüsselt in `user_totp` (Schlüssel aus `JWT_SECRET` abgeleitet),
+  Backup-Codes nur als Hash. **Wird `JWT_SECRET` geändert, ist TOTP neu einzurichten** (Reset unten).
+
+**Notfall-Reset** (Handy und Backup-Codes weg; nur mit Server-Zugang):
+
+```bash
+cd /root/familyadmin && docker compose -f docker-compose.prod.yml exec postgres \
+  psql -U "$POSTGRES_USER" -d familyadmin -c \
+  "DELETE FROM user_totp WHERE user_id = (SELECT id FROM users WHERE email = '<admin-adresse>');
+   DELETE FROM totp_backup_codes WHERE user_id = (SELECT id FROM users WHERE email = '<admin-adresse>');"
+```
+
+Danach geht der Notzugang bis zum Stichtag wieder ohne Code; nach dem Stichtag zuerst mit Google
+anmelden und TOTP neu einrichten.
+
 ## Später möglich
 
-- **Passwort-Login abschalten** für Benutzer mit verknüpftem Google-Konto. Dann gibt es nichts mehr
-  zu erraten.
 - **Login per E-Mail-Code** als Ausweg ohne Google, aber nur sinnvoll, wenn das Postfach selbst 2FA hat.
 - **Passkeys** direkt in der App (Face ID / Touch ID), ganz ohne Google.
 - **Cloudflare Access + Tunnel** vor allem: eigenes Cloudflare-Konto nötig, `baier-family.de` liegt
