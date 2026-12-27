@@ -1,10 +1,9 @@
 /**
  * Meal plan types and API client for FamilyAdmin.
- * Created by plan 03-03. If 03-02 has already created lib/recipes.ts,
- * migrate these exports there and update import paths.
  */
 
 import { apiFetch } from '@familyadmin/shared/api';
+import type { Recipe } from './recipes';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -30,37 +29,33 @@ export interface MealPlan {
 
 // ─── API Functions ───────────────────────────────────────────────────────────
 
-/**
- * Get all meal plan entries between two dates (inclusive).
- * @param from ISO date "YYYY-MM-DD"
- * @param to   ISO date "YYYY-MM-DD"
- */
+interface MealPlanResponse {
+  id: string;
+  planDate: string;
+  slot: MealSlot;
+  recipe: Recipe;
+  notes: string | null;
+}
+
+const toMealPlan = ({ planDate, recipe, ...rest }: MealPlanResponse): MealPlan => ({
+  ...rest, date: planDate, recipe: { id: recipe.id, name: recipe.title, imageUrl: recipe.photoUrl },
+});
+
+/** All meal plan entries between two ISO dates (inclusive). */
 export async function getMealPlan(from: string, to: string): Promise<MealPlan[]> {
-  return apiFetch<MealPlan[]>(`/api/meal-plans?from=${from}&to=${to}`);
+  return (await apiFetch<MealPlanResponse[]>(`/api/meal-plan?from=${from}&to=${to}`)).map(toMealPlan);
 }
 
-/**
- * Assign a recipe to a meal slot.
- */
-export async function setMealPlan(
-  date: string,
-  slot: MealSlot,
-  recipeId: string,
-  notes?: string,
-): Promise<MealPlan> {
-  return apiFetch<MealPlan>('/api/meal-plans', {
-    method: 'POST',
-    body: JSON.stringify({ date, slot, recipeId, notes }),
-  });
+/** Assigns a recipe to a meal slot. */
+export async function setMealPlan(date: string, slot: MealSlot, recipeId: string, notes?: string): Promise<MealPlan> {
+  return toMealPlan(await apiFetch<MealPlanResponse>(`/api/meal-plan/${date}/${slot}`, {
+    method: 'PUT',
+    body: JSON.stringify({ planDate: date, slot, recipeId, notes }),
+  }));
 }
 
-/**
- * Remove a recipe from a meal slot.
- */
 export async function removeMealPlan(date: string, slot: MealSlot): Promise<void> {
-  return apiFetch<void>(`/api/meal-plans?date=${date}&slot=${slot}`, {
-    method: 'DELETE',
-  });
+  return apiFetch<void>(`/api/meal-plan/${date}/${slot}`, { method: 'DELETE' });
 }
 
 // ─── Date Helpers ────────────────────────────────────────────────────────────
