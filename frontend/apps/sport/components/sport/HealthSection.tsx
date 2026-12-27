@@ -235,7 +235,8 @@ function HealthSyncSetup({ onChanged }: { onChanged: () => void }) {
               <code>{'{"saved":7,"warnings":[]}'}</code> nennt die Zahl der gespeicherten Werte.
             </li>
             <li>
-              <b>Automatisch ausführen.</b> Tab <b>Automation</b> → <b>+</b> → <b>Tageszeit</b> (z. B. 9:00, täglich) →{' '}
+              <b>Automatisch ausführen.</b> Tab <b>Automation</b> (ab iOS 26 klappt die Leiste unten beim Scrollen ein:
+              nach oben scrollen oder auf die kleine Leiste tippen) → <b>+</b> → <b>Tageszeit</b> (z. B. 9:00, täglich) →{' '}
               <b>Sofort ausführen</b> → diesen Kurzbefehl wählen. Optional eine zweite Automation, z. B. beim Öffnen einer
               oft genutzten App.
             </li>
