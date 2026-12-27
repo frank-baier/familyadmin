@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@familyadmin/shared/api';
-import { linkGoogle, logout, unlinkGoogle } from '@familyadmin/shared/auth';
+import { linkGoogle, logout, logoutAllDevices, unlinkGoogle } from '@familyadmin/shared/auth';
 import type { User } from '@familyadmin/shared/auth';
 import { appLink } from '@familyadmin/shared/design/links';
 import { ErrorNote, Page, useSubmit } from '@familyadmin/shared/design/Page';
 import {
-  Banner, Button, ButtonRow, Field, Group, Icon, Row, SectionHead,
+  Banner, Button, ButtonRow, Field, Group, Icon, Row, SectionHead, confirmSheet,
 } from '@familyadmin/shared/foundation/Design';
 import { toast } from '@familyadmin/shared/foundation/toast';
 import { GoogleButton } from '@familyadmin/shared/GoogleButton';
@@ -44,6 +44,22 @@ export default function ProfilePage() {
   async function handleLogout() {
     setLoggingOut(true);
     try { await logout(); } finally { window.location.href = '/login'; }
+  }
+
+  async function handleLogoutAll() {
+    if (!(await confirmSheet({
+      title: 'Alle Geräte abmelden?',
+      text: 'Auch dieses. Sinnvoll, wenn ein Handy oder Tablet verloren ging.',
+      confirm: 'Alle abmelden', danger: true,
+    }))) return;
+    setLoggingOut(true);
+    try {
+      await logoutAllDevices();
+      window.location.href = '/login';
+    } catch {
+      toast('Abmelden fehlgeschlagen. Bitte erneut versuchen.');
+      setLoggingOut(false);
+    }
   }
 
   return (
@@ -98,7 +114,8 @@ export default function ProfilePage() {
           {isAdmin && <Row title="Familienmitglieder" lead={<Icon name="users" />} href="/admin/users" link={appLink} />}
         </Group>
       </section>
-      <ButtonRow align="start"><Button icon="logout" busy={loggingOut} onClick={handleLogout}>Abmelden</Button></ButtonRow>
+      <ButtonRow align="start"><Button icon="logout" busy={loggingOut} onClick={handleLogout}>Abmelden</Button>
+        <Button variant="danger" disabled={loggingOut} onClick={handleLogoutAll}>Alle Geräte abmelden</Button></ButtonRow>
     </Page>
   );
 }

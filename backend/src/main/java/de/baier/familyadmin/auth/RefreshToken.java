@@ -27,6 +27,7 @@ public class RefreshToken {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    /** SHA-256 of the key in the device's cookie. */
     @Column(nullable = false, unique = true)
     private String jti;
 

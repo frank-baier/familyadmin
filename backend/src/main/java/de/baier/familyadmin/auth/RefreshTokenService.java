@@ -3,102 +3,83 @@ package de.baier.familyadmin.auth;
 import de.baier.familyadmin.user.User;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
-* Issues, rotates and revokes refresh tokens.
-*
-* Rotation grace period: several apps (tasks, recipes, travel …) open in the same browser
-* share one refresh cookie. When two of them refresh at nearly the same time, the second
-* request still carries the token the first one just rotated away. Instead of logging the
-* user out, a token rotated within the last {@link #GRACE} is accepted once more and
-* answered with its successor, so both apps end up with the same, current cookie.
-*/
+ * One sign-in per device, valid for a year from its last use.
+ *
+ * A device keeps its key: exchanging it on every use would sign the device out whenever a
+ * response is lost on bad Wi-Fi, or when several apps sharing the cookie refresh at once.
+ * Only the key's hash is stored, so a database backup does not open anybody's session.
+ */
 @Service
 @RequiredArgsConstructor
-@Slf4j
+@Transactional
 public class RefreshTokenService {
 
-    public static final int REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60;
-    static final Duration GRACE = Duration.ofSeconds(30);
+    public static final int REFRESH_TTL_SECONDS = 365 * 24 * 60 * 60;
 
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtService jwtService;
 
-    /** old jti → successor, kept for {@link #GRACE}. In memory: single backend instance. */
-    private final Map<String, Rotation> recentlyRotated = new ConcurrentHashMap<>();
-
     public record Session(User user, String jti) {}
 
-    private record Rotation(String successorJti, UUID userId, Instant until) {}
-
-    @Transactional
     public String issue(User user) {
         String jti = jwtService.generateRefreshToken();
         refreshTokenRepository.save(RefreshToken.builder()
                 .user(user)
-                .jti(jti)
+                .jti(hash(jti))
                 .expiresAt(Instant.now().plusSeconds(REFRESH_TTL_SECONDS))
                 .build());
         return jti;
     }
 
     /**
-     * Rotates the first usable token among {@code candidates} (a browser can send more than
+     * The session of the first valid key among {@code candidates} (a browser can send more than
      * one refresh_token cookie while host-only cookies are migrated to the shared domain).
+     * Its year starts again.
      */
-    @Transactional
-    public Optional<Session> rotate(List<String> candidates) {
+    public Optional<Session> renew(List<String> candidates) {
         Instant now = Instant.now();
         for (String jti : candidates) {
-            Optional<RefreshToken> stored = refreshTokenRepository.findByJti(jti);
-            if (stored.isPresent()) {
-                RefreshToken token = stored.get();
-                if (token.getExpiresAt().isBefore(now)) {
-                    refreshTokenRepository.deleteByJti(jti);
-                    continue;
-                }
-                User user = (User) Hibernate.unproxy(token.getUser());
-                refreshTokenRepository.deleteByJti(jti);
-                String successor = issue(user);
-                remember(jti, successor, user.getId(), now);
-                return Optional.of(new Session(user, successor));
+            Optional<RefreshToken> stored = refreshTokenRepository.findByJti(hash(jti));
+            if (stored.isEmpty()) continue;
+            RefreshToken token = stored.get();
+            if (token.getExpiresAt().isBefore(now)) {
+                refreshTokenRepository.deleteByJti(token.getJti());
+                continue;
             }
-
-            Rotation rotation = recentlyRotated.get(jti);
-            if (rotation != null && rotation.until().isAfter(now)) {
-                Optional<RefreshToken> successor = refreshTokenRepository.findByJti(rotation.successorJti());
-                if (successor.isPresent() && successor.get().getUser().getId().equals(rotation.userId())) {
-                    log.debug("Refresh token reused within grace period — answering with successor");
-                    return Optional.of(new Session(
-                            (User) Hibernate.unproxy(successor.get().getUser()), rotation.successorJti()));
-                }
-            }
+            refreshTokenRepository.extend(token.getJti(), now.plusSeconds(REFRESH_TTL_SECONDS));
+            return Optional.of(new Session((User) Hibernate.unproxy(token.getUser()), jti));
         }
         return Optional.empty();
     }
 
-    @Transactional
     public void revoke(List<String> candidates) {
-        for (String jti : candidates) {
-            refreshTokenRepository.deleteByJti(jti);
-            recentlyRotated.remove(jti);
-        }
+        candidates.forEach(jti -> refreshTokenRepository.deleteByJti(hash(jti)));
     }
 
-    private void remember(String oldJti, String successorJti, UUID userId, Instant now) {
-        recentlyRotated.values().removeIf(r -> r.until().isBefore(now));
-        recentlyRotated.put(oldJti, new Rotation(successorJti, userId, now.plus(GRACE)));
+    /** Signs the user out on every device. */
+    public void revokeAll(User user) {
+        refreshTokenRepository.deleteByUser(user);
+    }
+
+    static String hash(String jti) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(jti.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

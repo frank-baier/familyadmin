@@ -150,7 +150,7 @@ public class AuthController {
         List<String> candidates = getRefreshCookies(request);
         if (candidates.isEmpty()) return ResponseEntity.status(401).build();
 
-        return refreshTokenService.rotate(candidates)
+        return refreshTokenService.renew(candidates)
                 .map(session -> {
                     setRefreshCookie(response, session.jti());
                     return ResponseEntity.ok(new LoginResponse(
@@ -167,6 +167,16 @@ public class AuthController {
     public ResponseEntity<Void> logout(HttpServletRequest request,
                                        HttpServletResponse response) {
         refreshTokenService.revoke(getRefreshCookies(request));
+        clearRefreshCookie(response);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Signs the user out on every device. */
+    @PostMapping("/logout-all")
+    @Transactional
+    public ResponseEntity<Void> logoutAll(@AuthenticationPrincipal User user, HttpServletResponse response) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        refreshTokenService.revokeAll(user);
         clearRefreshCookie(response);
         return ResponseEntity.noContent().build();
     }

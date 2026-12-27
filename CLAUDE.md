@@ -28,7 +28,7 @@ familyadmin/
 - **Java 21** with virtual threads enabled
 - **Spring Boot 3.5** — Web, Security, Data JPA, Actuator
 - **PostgreSQL 16** via Flyway migrations
-- **JWT** (Nimbus JOSE) — 15-min access tokens + 7-day HttpOnly refresh cookies
+- **JWT** (Nimbus JOSE) — 15-min access tokens + HttpOnly refresh cookies (one year per device, from the last use)
 - **Lombok** — code generation
 
 ### Package Structure
@@ -37,7 +37,7 @@ One backend, organised by module (`de.baier.familyadmin.<module>`). Each module 
 
 | Package | Content |
 |---------|---------|
-| `auth/` | Login, refresh tokens (RefreshTokenService, rotation grace), JwtService |
+| `auth/` | Login, refresh tokens (RefreshTokenService), JwtService |
 | `user/` | User entity, roles, profile, admin user management |
 | `notification/` | E-mail notifications, `ModuleLinks` |
 | `ai/` | Ollama and Anthropic clients, credit alerts, portfolio analysis LLM |
@@ -50,7 +50,7 @@ Modules may use each other's public classes (e.g. travel uses `ai`), but keep mo
 ### Auth Architecture
 
 - **Access token**: Bearer JWT in Authorization header, 15-min TTL, contains email/role/name/userId
-- **Refresh token**: one row per device in `refresh_tokens` (`jti`), sent via HttpOnly cookie (7-day TTL)
+- **Refresh token**: one row per device in `refresh_tokens` (`jti` = SHA-256 of the key), sent via HttpOnly cookie; not rotated, every use extends it by a year
 - **Stateless sessions**: SecurityContextHolder populated per-request by JwtAuthFilter
 - **Roles**: ADMIN (full access + admin endpoints) / MEMBER (standard access)
 - **Public endpoints**: the `permitAll()` list in `SecurityConfig` (auth, health check, shared recipes, ingest endpoints)
@@ -60,8 +60,9 @@ Modules may use each other's public classes (e.g. travel uses `ai`), but keep mo
 
 ```
 POST   /api/auth/login          # Returns JWT + sets refresh cookie
-POST   /api/auth/refresh        # Rotates refresh token, returns new JWT
+POST   /api/auth/refresh        # Extends the sign-in, returns new JWT
 POST   /api/auth/logout         # Deletes the refresh token
+POST   /api/auth/logout-all     # Signs out on every device
 GET    /api/auth/me             # Current user info
 
 GET/POST       /api/tasks               # All tasks

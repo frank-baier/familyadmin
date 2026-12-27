@@ -5,6 +5,7 @@ import de.baier.familyadmin.user.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,8 @@ class RefreshTokenServiceTest {
         RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
         when(repo.findByJti(anyString())).thenAnswer(i -> Optional.ofNullable(db.get(i.<String>getArgument(0))));
         doAnswer(i -> db.remove(i.<String>getArgument(0))).when(repo).deleteByJti(anyString());
+        doAnswer(i -> { db.get(i.<String>getArgument(0)).setExpiresAt(i.getArgument(1)); return null; })
+                .when(repo).extend(anyString(), any());
         when(repo.save(any(RefreshToken.class))).thenAnswer(i -> {
             RefreshToken t = i.getArgument(0);
             db.put(t.getJti(), t);
@@ -45,50 +48,49 @@ class RefreshTokenServiceTest {
     }
 
     @Test
-    void rotatesValidToken() {
-        String first = service.issue(user);
-        var session = service.rotate(List.of(first)).orElseThrow();
+    void deviceKeepsItsKeyAndItsYearStartsAgain() {
+        String key = service.issue(user);
+        db.get(RefreshTokenService.hash(key)).setExpiresAt(Instant.now().plusSeconds(60));
 
-        assertThat(session.jti()).isNotEqualTo(first);
-        assertThat(db).containsOnlyKeys(session.jti());
+        // Several apps, or a repeat after a lost response: always the same key
+        assertThat(service.renew(List.of(key)).orElseThrow().jti()).isEqualTo(key);
+        assertThat(service.renew(List.of(key)).orElseThrow().user().getId()).isEqualTo(user.getId());
+
+        assertThat(db.get(RefreshTokenService.hash(key)).getExpiresAt())
+                .isAfter(Instant.now().plus(Duration.ofDays(364)));
     }
 
     @Test
-    void secondAppReusingRotatedTokenGetsSuccessorInsteadOfLogout() {
-        String shared = service.issue(user);
-        String successor = service.rotate(List.of(shared)).orElseThrow().jti();
+    void storesOnlyTheHash() {
+        String key = service.issue(user);
 
-        // The second app still sends the old cookie a moment later.
-        var second = service.rotate(List.of(shared)).orElseThrow();
-
-        assertThat(second.jti()).isEqualTo(successor);
-        assertThat(second.user().getId()).isEqualTo(user.getId());
-        assertThat(db).containsOnlyKeys(successor);
+        assertThat(db).containsOnlyKeys(RefreshTokenService.hash(key)).doesNotContainKey(key);
+        assertThat(service.renew(List.of(RefreshTokenService.hash(key)))).isEmpty();
     }
 
     @Test
-    void reuseAfterLogoutIsRejected() {
-        String shared = service.issue(user);
-        String successor = service.rotate(List.of(shared)).orElseThrow().jti();
-        service.revoke(List.of(successor));
+    void keyIsRejectedAfterLogout() {
+        String key = service.issue(user);
+        service.revoke(List.of(key));
 
-        assertThat(service.rotate(List.of(shared))).isEmpty();
+        assertThat(service.renew(List.of(key))).isEmpty();
     }
 
     @Test
     void unknownOrExpiredTokensAreRejected() {
-        assertThat(service.rotate(List.of("nope"))).isEmpty();
+        assertThat(service.renew(List.of("nope"))).isEmpty();
 
-        db.put("old", RefreshToken.builder().user(user).jti("old")
+        String old = RefreshTokenService.hash("old");
+        db.put(old, RefreshToken.builder().user(user).jti(old)
                 .expiresAt(Instant.now().minusSeconds(1)).build());
-        assertThat(service.rotate(List.of("old"))).isEmpty();
-        assertThat(db).doesNotContainKey("old");
+        assertThat(service.renew(List.of("old"))).isEmpty();
+        assertThat(db).doesNotContainKey(old);
     }
 
     @Test
     void picksTheValidCookieWhenHostOnlyAndDomainCookieCoexist() {
         String valid = service.issue(user);
-        var session = service.rotate(List.of("stale-host-only", valid)).orElseThrow();
+        var session = service.renew(List.of("stale-host-only", valid)).orElseThrow();
 
         assertThat(session.user().getId()).isEqualTo(user.getId());
     }

@@ -1,5 +1,6 @@
 package de.baier.familyadmin.user;
 
+import de.baier.familyadmin.auth.RefreshTokenService;
 import de.baier.familyadmin.auth.RegisterRequest;
 import de.baier.familyadmin.auth.ResetPasswordRequest;
 import de.baier.familyadmin.documents.DocumentService;
@@ -25,6 +26,7 @@ public class AdminController {
     private final RecipePhotoScheduler    recipePhotoScheduler;
     private final RecipeRepository        recipeRepository;
     private final DocumentService         documentService;
+    private final RefreshTokenService     refreshTokenService;
 
     @PostMapping("/users")
     @PreAuthorize("hasRole('ADMIN')")
@@ -66,6 +68,8 @@ public class AdminController {
     public ResponseEntity<Void> resetPassword(@PathVariable UUID id,
                                               @Valid @RequestBody ResetPasswordRequest request) {
         userService.resetPassword(id, request.newPassword());
+        // A new password also locks out lost devices
+        refreshTokenService.revokeAll(userService.findById(id));
         return ResponseEntity.noContent().build();
     }
 

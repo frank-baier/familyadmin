@@ -20,7 +20,10 @@ const API_BASE =
 let _accessToken: string | null = null;
 
 // Singleton refresh promise — prevents concurrent /auth/refresh calls from racing
-let _refreshPromise: Promise<boolean> | null = null;
+let _refreshPromise: Promise<RefreshResult> | null = null;
+
+/** 'offline': the server could not be asked — the sign-in may still be valid. */
+type RefreshResult = 'ok' | 'expired' | 'offline';
 
 export function getAccessToken(): string | null {
   return _accessToken;
@@ -89,15 +92,7 @@ export async function apiFetch<T = unknown>(
   let response = await doFetch(path, options);
 
   if (response.status === 401) {
-    // Attempt token refresh using the HttpOnly refresh-token cookie
-    const refreshed = await tryRefresh();
-    if (refreshed) {
-      // Retry original request with new token
-      response = await doFetch(path, options);
-    } else {
-      redirectToLogin();
-      throw new ApiError(401, 'Session expired — please log in again');
-    }
+    response = await retryAfterRefresh(() => doFetch(path, options));
   }
 
   if (!response.ok) {
@@ -143,13 +138,7 @@ export async function apiFetchMultipart<T = unknown>(
   let response = await makeRequest();
 
   if (response.status === 401) {
-    const refreshed = await tryRefresh();
-    if (refreshed) {
-      response = await makeRequest();
-    } else {
-      redirectToLogin();
-      throw new ApiError(401, 'Session expired — please log in again');
-    }
+    response = await retryAfterRefresh(makeRequest);
   }
 
   if (!response.ok) {
@@ -177,13 +166,7 @@ export async function apiFetchBlob(path: string): Promise<{ blob: Blob; filename
   let response = await makeRequest();
 
   if (response.status === 401) {
-    const refreshed = await tryRefresh();
-    if (refreshed) {
-      response = await makeRequest();
-    } else {
-      redirectToLogin();
-      throw new ApiError(401, 'Session expired — please log in again');
-    }
+    response = await retryAfterRefresh(makeRequest);
   }
 
   if (!response.ok) {
@@ -203,38 +186,51 @@ function redirectToLogin(): void {
   }
 }
 
+/** Renews the access token and repeats the request; without a valid sign-in goes to the login page. */
+async function retryAfterRefresh(request: () => Promise<Response>): Promise<Response> {
+  const result = await tryRefresh();
+  if (result === 'offline') throw new ApiError(503, 'Keine Verbindung zum Server.');
+  if (result === 'ok') return request();
+  redirectToLogin();
+  throw new ApiError(401, 'Bitte neu anmelden.');
+}
+
 /**
  * Attempt to refresh the access token using the HttpOnly cookie.
  * Deduplicates concurrent calls — multiple callers share a single in-flight request.
- * Returns true if successful, false otherwise.
  */
-function tryRefresh(): Promise<boolean> {
+function tryRefresh(): Promise<RefreshResult> {
   if (_refreshPromise) return _refreshPromise;
 
   _refreshPromise = (async () => {
     try {
-      const response = await fetch(`${API_BASE}/api/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-      });
-
-      if (!response.ok) return false;
-
-      const data = (await response.json()) as { accessToken?: string };
-      if (data.accessToken) {
-        setAccessToken(data.accessToken);
-        return true;
-      }
-      return false;
-    } catch {
-      return false;
+      return await requestToken();
     } finally {
       _refreshPromise = null;
     }
   })();
 
   return _refreshPromise;
+}
+
+async function requestToken(): Promise<RefreshResult> {
+  try {
+    const response = await fetch(`${API_BASE}/api/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    // Only a clear "no" ends the session, not a server that is just restarting
+    if (response.status === 401 || response.status === 403) return 'expired';
+    if (!response.ok) return 'offline';
+
+    const data = (await response.json()) as { accessToken?: string };
+    if (!data.accessToken) return 'expired';
+    setAccessToken(data.accessToken);
+    return 'ok';
+  } catch {
+    return 'offline';
+  }
 }
 
 /**

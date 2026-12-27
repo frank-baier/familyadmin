@@ -76,6 +76,12 @@ export async function logout(): Promise<void> {
   }
 }
 
+/** Sign the current user out on every device, this one included. */
+export async function logoutAllDevices(): Promise<void> {
+  await apiFetch('/api/auth/logout-all', { method: 'POST' });
+  clearAccessToken();
+}
+
 /**
  * Refresh the access token using the HttpOnly refresh-token cookie.
  * Updates the in-memory token.

@@ -30,6 +30,8 @@
 .fa-login__card { display: grid; gap: var(--ds-space-24); inline-size: min(100%, var(--ds-size-380)); }
 .fa-login__head { display: grid; gap: var(--ds-space-8); justify-items: center; text-align: center; }
 .fa-login__head h1 { font-size: var(--ds-type-28); font-weight: var(--ds-weight-bold); }
+.fa-offline { position: fixed; inset-inline: 0; inset-block-start: 30dvh; z-index: 1; display: grid; justify-content: center; pointer-events: none; }
+.fa-offline > * { pointer-events: auto; }
 .fa-busy { opacity: var(--ds-ratio-disabled); pointer-events: none; }
 
 /* Notes: a tree beside the note */
