@@ -32,6 +32,8 @@ export function LoginPage() {
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [googleSuccess, setGoogleSuccess] = useState(false);
   const [googlePending, setGooglePending] = useState(false);
+  // Password login is the admins' emergency access only: collapsed behind a small link.
+  const [showPassword, setShowPassword] = useState(false);
   const success = state.success || googleSuccess;
   const error = googleError ?? state.error;
 
@@ -52,7 +54,7 @@ export function LoginPage() {
     } catch (e) {
       setGoogleError(e instanceof ApiError && e.status === 429
         ? 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.'
-        : 'Dieses Google-Konto ist keinem Familienmitglied zugeordnet. Melde dich mit Passwort an und verknüpfe Google im Profil.');
+        : 'Dieses Google-Konto ist keinem Familienmitglied zugeordnet. Bitte den Familienadmin, deine Google-Adresse einzutragen.');
     } finally {
       setGooglePending(false);
     }
@@ -106,18 +108,23 @@ export function LoginPage() {
         <div className={googlePending ? 'opacity-50 pointer-events-none' : undefined}>
           <GoogleButton
             onCredential={handleGoogle}
-            after={
-              <div className="flex items-center gap-3 my-5 text-xs text-slate-400" aria-hidden="true">
-                <div className="hairline flex-1" />
-                oder mit Passwort
-                <div className="hairline flex-1" />
-              </div>
-            }
+            fallback={<FallbackOpener onOpen={() => setShowPassword(true)} />}
           />
         </div>
 
-        {/* Form */}
-        <form action={action} className="space-y-4">
+        {!showPassword && (
+          <p className="mt-6 text-center">
+            <button type="button" onClick={() => setShowPassword(true)}
+              className="text-xs text-slate-400 hover:text-slate-600 underline-offset-2 hover:underline cursor-pointer">
+              Admin-Notzugang mit Passwort
+            </button>
+          </p>
+        )}
+
+        {/* Password form: admins only */}
+        {showPassword && (
+        <form action={action} className="space-y-4 mt-6">
+          <p className="text-xs text-slate-400 text-center">Nur für Admins.</p>
           <div>
             <label htmlFor="email" className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">
               E-Mail
@@ -158,6 +165,7 @@ export function LoginPage() {
             ) : 'Anmelden'}
           </button>
         </form>
+        )}
 
         <p className="mt-6 text-center text-xs text-slate-400">
           Konten werden vom Familienadmin verwaltet.
@@ -165,4 +173,10 @@ export function LoginPage() {
       </div>
     </div>
   );
+}
+
+/** Google sign-in is not configured on this server (dev): open the password form right away. */
+function FallbackOpener({ onOpen }: { onOpen: () => void }) {
+  useEffect(() => { onOpen(); }, [onOpen]);
+  return null;
 }

@@ -1,6 +1,7 @@
 package de.baier.familyadmin.auth;
 
 import de.baier.familyadmin.config.ClientIp;
+import de.baier.familyadmin.user.Role;
 import de.baier.familyadmin.user.User;
 import de.baier.familyadmin.user.UserResponse;
 import de.baier.familyadmin.user.UserService;
@@ -16,7 +17,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,16 +67,22 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .header(HttpHeaders.RETRY_AFTER, String.valueOf(wait)).build();
         }
+        User user;
         try {
-            authenticationManager.authenticate(
+            Authentication auth = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(request.email(), request.password()));
+            user = (User) auth.getPrincipal();
+            // Password login is the admins' emergency access only; everyone else signs in with
+            // Google. Checked after the password, and answered exactly like a wrong password,
+            // so the response never tells whether an account exists or which role it has.
+            if (user.getRole() != Role.ADMIN) {
+                throw new BadCredentialsException("Password login is for admins only");
+            }
         } catch (AuthenticationException e) {
             loginThrottle.recordFailure(request.email(), ip);
             throw e;
         }
         loginThrottle.recordSuccess(request.email());
-
-        User user = (User) userService.loadUserByUsername(request.email());
         String jti = refreshTokenService.issue(user);
 
         setRefreshCookie(response, jti);
@@ -124,8 +133,13 @@ public class AuthController {
     }
 
     @DeleteMapping("/google/link")
-    public ResponseEntity<UserResponse> unlinkGoogle(@AuthenticationPrincipal User user) {
+    public ResponseEntity<?> unlinkGoogle(@AuthenticationPrincipal User user) {
         if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        // Members can only sign in with Google: unlinking would lock them out.
+        if (user.getRole() != Role.ADMIN) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Ohne Google-Verknüpfung könntest du dich nicht mehr anmelden."));
+        }
         return ResponseEntity.ok(UserResponse.from(googleLoginService.unlink(user)));
     }
 

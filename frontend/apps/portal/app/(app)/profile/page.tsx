@@ -168,16 +168,20 @@ export default function ProfilePage() {
         {user?.googleLinked ? (
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm text-slate-600">Ein Google-Konto ist verknüpft.</p>
-            <button onClick={handleGoogleUnlink} disabled={googleBusy}
-              className="text-sm text-red-500 hover:text-red-700 disabled:opacity-50 cursor-pointer">
-              Verknüpfung aufheben
-            </button>
+            {/* Members sign in with Google only, so only admins (who keep the password) may unlink. */}
+            {user.role === 'ADMIN' && (
+              <button onClick={handleGoogleUnlink} disabled={googleBusy}
+                className="text-sm text-red-500 hover:text-red-700 disabled:opacity-50 cursor-pointer">
+                Verknüpfung aufheben
+              </button>
+            )}
           </div>
         ) : (
           <div className={googleBusy ? 'opacity-50 pointer-events-none' : undefined}>
             <p className="text-sm text-slate-500 mb-4">
-              Verknüpfe dein Google-Konto, dann meldest du dich mit Google an, geschützt durch die
-              Zwei-Faktor-Anmeldung von Google. Die Google-Adresse darf von deiner App-Adresse abweichen.
+              {user?.role === 'ADMIN'
+                ? 'Verknüpfe dein Google-Konto, dann meldest du dich mit Google an, geschützt durch die Zwei-Faktor-Anmeldung von Google. Die Google-Adresse darf von deiner App-Adresse abweichen.'
+                : 'Bitte jetzt verknüpfen: Die Anmeldung mit Passwort ist nur noch für Admins möglich, du meldest dich künftig mit Google an. Die Google-Adresse darf von deiner App-Adresse abweichen.'}
             </p>
             <GoogleButton
               text="continue_with"
