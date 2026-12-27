@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-FamilyAdmin is a self-hosted family management app. It covers tasks, recipes, meal planning, and travel planning for a single family. Deployed on Hetzner via Docker Compose + Caddy.
+FamilyAdmin is a self-hosted family management app. It covers tasks, recipes and meal planning, travel, notes, documents (archive, AI chat, tax), finance and sport for a single family. Deployed on Hetzner via Docker Compose + Caddy.
 
 ## Repository Structure
 
@@ -10,13 +10,13 @@ FamilyAdmin is a self-hosted family management app. It covers tasks, recipes, me
 familyadmin/
 ├── backend/          # Spring Boot 3 + Java 21 REST API
 ├── frontend/         # npm workspaces: Next.js 16 + React 19 (App Router)
-│   ├── apps/portal/      #   admin.<domain>: login, dashboard, profile, admin pages
+│   ├── apps/portal/      #   <domain>: login, dashboard, profile, admin pages
 │   ├── apps/<module>/    #   one app per module on <module>.<domain>: tasks, recipes,
 │   │                     #   travel, notes, documents, finance, sport
 │   └── packages/shared/  #   @familyadmin/shared: api, auth, user context, module
 │                         #   routing, proxy, app shell, nav, login page, layouts, globals.css
 ├── docker-compose.yml          # Dev (postgres + mailpit)
-├── docker-compose.prod.yml     # Prod (postgres, backend, frontend, caddy)
+├── docker-compose.prod.yml     # Prod (postgres, backend, ollama, portal + one frontend per module, caddy)
 └── Caddyfile                   # Reverse proxy routing
 ```
 
@@ -29,7 +29,6 @@ familyadmin/
 - **Spring Boot 3.5** — Web, Security, Data JPA, Actuator
 - **PostgreSQL 16** via Flyway migrations
 - **JWT** (Nimbus JOSE) — 15-min access tokens + 7-day HttpOnly refresh cookies
-- **Twilio** — WhatsApp notifications for task reminders
 - **Lombok** — code generation
 
 ### Package Structure
@@ -40,7 +39,7 @@ One backend, organised by module (`de.baier.familyadmin.<module>`). Each module 
 |---------|---------|
 | `auth/` | Login, refresh tokens (RefreshTokenService, rotation grace), JwtService |
 | `user/` | User entity, roles, profile, admin user management |
-| `notification/` | WhatsApp/e-mail notifications, WhatsApp webhook, `ModuleLinks` |
+| `notification/` | E-mail notifications, `ModuleLinks` |
 | `ai/` | Ollama and Anthropic clients, credit alerts, portfolio analysis LLM |
 | `tasks/` `recipes/` `travel/` `notes/` `documents/` `finance/` `sport/` | One package per module (documents includes the RAG chat) |
 | `tax/` | Steuer-Assistent of the documents app (`/api/documents/tax`, page `/documents/steuer`): tax-folder listing from the Mac, AI checklist vs. last year, archive hints |
@@ -51,10 +50,10 @@ Modules may use each other's public classes (e.g. travel uses `ai`), but keep mo
 ### Auth Architecture
 
 - **Access token**: Bearer JWT in Authorization header, 15-min TTL, contains email/role/name/userId
-- **Refresh token**: UUID stored as `refresh_jti` in DB, sent via HttpOnly cookie (7-day TTL)
+- **Refresh token**: one row per device in `refresh_tokens` (`jti`), sent via HttpOnly cookie (7-day TTL)
 - **Stateless sessions**: SecurityContextHolder populated per-request by JwtAuthFilter
 - **Roles**: ADMIN (full access + admin endpoints) / MEMBER (standard access)
-- **Public endpoints**: `/api/auth/**`, `/actuator/health`
+- **Public endpoints**: the `permitAll()` list in `SecurityConfig` (auth, health check, shared recipes, ingest endpoints)
 - **Admin endpoints**: @PreAuthorize("hasRole('ADMIN')") on AdminController
 
 ### Key API Endpoints
@@ -62,28 +61,33 @@ Modules may use each other's public classes (e.g. travel uses `ai`), but keep mo
 ```
 POST   /api/auth/login          # Returns JWT + sets refresh cookie
 POST   /api/auth/refresh        # Rotates refresh token, returns new JWT
-POST   /api/auth/logout         # Invalidates refresh_jti
+POST   /api/auth/logout         # Deletes the refresh token
 GET    /api/auth/me             # Current user info
 
-GET/POST       /api/tasks/              # All tasks
+GET/POST       /api/tasks               # All tasks
 GET            /api/tasks/mine          # Assigned to current user
 PUT/DELETE     /api/tasks/{id}
 PATCH          /api/tasks/{id}/complete
 PATCH          /api/tasks/{id}/checklist/{itemId}
 
-GET/POST       /api/recipes/
+GET/POST       /api/recipes
 GET            /api/recipes/search?q=
 PUT/DELETE     /api/recipes/{id}
 POST           /api/recipes/import/paprika    # ZIP file import
 
-GET/POST       /api/trips/
+GET/POST       /api/trips
 PUT/DELETE     /api/trips/{id}
 POST           /api/trips/{id}/photo
-POST/DELETE    /api/trips/{tripId}/key-info/{infoId}
+POST           /api/trips/{tripId}/key-info
+DELETE         /api/trips/{tripId}/key-info/{infoId}
 
-GET/POST/DELETE /api/meal-plans/
-GET/POST/DELETE /api/itinerary/
-GET/POST/DELETE /api/packing-items/
+GET             /api/meal-plan
+PUT/DELETE      /api/meal-plan/{date}/{slot}
+GET/POST        /api/trips/{tripId}/itinerary
+PUT/DELETE      /api/trips/{tripId}/itinerary/{entryId}
+GET/POST        /api/trips/{tripId}/packing
+PATCH           /api/trips/{tripId}/packing/{itemId}/toggle
+DELETE          /api/trips/{tripId}/packing/{itemId}
 
 POST    /api/admin/users        # Admin only
 GET     /api/admin/users        # Admin only
@@ -93,25 +97,25 @@ DELETE  /api/admin/users/{id}   # Admin only
 
 ### Database Schema
 
-All tables: UUID PKs (`gen_random_uuid()`), `created_at`/`updated_at` TIMESTAMPTZ.
+Main tables use UUID PKs (`gen_random_uuid()`) and `created_at`/`updated_at` TIMESTAMPTZ; child tables such as `checklist_items` have no timestamps. The table below covers the original modules only; for the rest, read the migrations.
 
 | Table | Key Columns |
 |-------|-------------|
-| users | email (UNIQUE), name, password (bcrypt), role (ADMIN/MEMBER), refresh_jti, whatsapp_phone |
+| users | email (UNIQUE), name, password (bcrypt), role (ADMIN/MEMBER), modules, google_sub |
 | tasks | title, description, status (OPEN/IN_PROGRESS/DONE), assignee_id FK, due_date, completed_at |
 | checklist_items | task_id FK cascade, text, done, position |
 | recipes | title, servings, prep_minutes, cook_minutes, photo_url, rating, difficulty, created_by FK |
-| recipe_ingredients | recipe_id FK, text, position |
+| recipe_ingredients | recipe_id FK, name, amount, unit, section, position |
 | recipe_steps | recipe_id FK, text, position |
-| meal_plan | plan_date, slot (BREAKFAST/LUNCH/DINNER), recipe_id FK |
+| meal_plan | plan_date, slot (BREAKFAST/LUNCH/DINNER/SNACK), recipe_id FK |
 | trips | title, destination, start_date, end_date, cover_photo_url, created_by FK |
-| itinerary_entries | trip_id FK, entry_date, entry_time, text, position |
-| packing_items | trip_id FK, text, done, position |
-| trip_key_info | trip_id FK, title, value, position |
-| task_templates | title, description, created_by FK |
+| itinerary_entries | trip_id FK, entry_date, entry_time, title, description, location, position |
+| packing_items | trip_id FK, owner_id FK (NULL = shared), label, category, packed, position |
+| trip_key_info | trip_id FK, label, value, position |
+| task_templates | name, description, created_by FK |
 | template_subtasks | template_id FK, text, position |
 
-**Flyway migrations**: `src/main/resources/db/migration/V1–V10__*.sql`
+**Flyway migrations**: `src/main/resources/db/migration/V<n>__*.sql`
 V8 seeds the initial admin user.
 
 ### Configuration
@@ -120,10 +124,9 @@ Environment variables required:
 - `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`
 - `JWT_SECRET` (min 64 chars)
 - `APP_FRONTEND_URL` (for notification links)
-- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`
 
-Dev profile (`application-dev.properties`): local postgres on port 5432, test Twilio creds.
-HikariCP max pool = 5 (sized for Railway free tier constraints).
+Dev profile (`application-dev.properties`): local postgres on port 5432, mail via Mailpit.
+HikariCP max pool = 5.
 
 ---
 
@@ -204,17 +207,18 @@ No external component library. All custom with Tailwind CSS.
 
 ```
 /api/*, /uploads/*  →  backend:8080        (every host)
-admin.<domain>/*    →  frontend:3000         (portal)
+<domain>/*          →  frontend:3000         (portal)
 <module>.<domain>/* →  frontend-<module>:3000
 ```
 
-Each host proxies `/api` itself, so API calls stay same-origin. The refresh cookie is shared across all hosts via `AUTH_COOKIE_DOMAIN`; CORS allows `https://*.<domain>`.
+`<domain>` is `APP_DOMAIN`. Each host proxies `/api` itself, so API calls stay same-origin. The refresh cookie is shared across all hosts via `AUTH_COOKIE_DOMAIN`; CORS allows `https://*.<domain>`.
 
 ### Docker Compose (Production)
 
-- `postgres:16-alpine` — internal only, healthcheck on backend startup
+- `pgvector/pgvector:pg16` — internal only, healthcheck on backend startup
 - `backend` — port 8080 internal, built from `./backend`
-- `frontend` — port 3000 internal, built from `./frontend` (NEXT_PUBLIC_API_URL as build arg)
+- `ollama` — embeddings and local fallback model
+- `frontend` (portal) and `frontend-<module>` — port 3000 internal, built from `./frontend` (build args `APP`, NEXT_PUBLIC_API_URL)
 - `caddy` — ports 80/443 external, auto-HTTPS, routes via Caddyfile
 
 ### Multi-Stage Dockerfiles
@@ -226,14 +230,11 @@ Each host proxies `/api` itself, so API calls stay same-origin. The refresh cook
 
 ```
 APP_DOMAIN=<your-domain>
-DATABASE_URL=jdbc:postgresql://postgres:5432/familyadmin
-DATABASE_USERNAME=...
-DATABASE_PASSWORD=...
+POSTGRES_DB=familyadmin
+POSTGRES_USER=...
+POSTGRES_PASSWORD=...
 JWT_SECRET=<64+ char secret>
 APP_FRONTEND_URL=https://<your-domain>
-TWILIO_ACCOUNT_SID=...
-TWILIO_AUTH_TOKEN=...
-TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
 NEXT_PUBLIC_API_URL=https://<your-domain>
 ```
 
@@ -250,8 +251,3 @@ NEXT_PUBLIC_API_URL=https://<your-domain>
 - **Auth in frontend**: Always use `apiFetch` from `@familyadmin/shared/api`, never raw `fetch`.
 - **Admin features**: Guard with `@PreAuthorize("hasRole('ADMIN')")` on backend; check `user?.role === 'ADMIN'` on frontend.
 
----
-
-## Deferred / Known Backlog
-
-- Daily `pg_dump` backup from Hetzner to Synology NAS (implement after app features done)

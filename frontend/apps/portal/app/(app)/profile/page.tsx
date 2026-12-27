@@ -13,7 +13,6 @@ export default function ProfilePage() {
   const router = useRouter();
   const { user, setUser } = useUser();
   const [name, setName] = useState('');
-  const [whatsappPhone, setWhatsappPhone] = useState('');
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +23,6 @@ export default function ProfilePage() {
   useEffect(() => {
     if (user) {
       setName(user.name);
-      setWhatsappPhone(user.whatsappPhone ?? '');
     }
   }, [user]);
 
@@ -34,7 +32,7 @@ export default function ProfilePage() {
     try {
       const updated = await apiFetch<User>('/api/profile', {
         method: 'PUT',
-        body: JSON.stringify({ name, whatsappPhone: whatsappPhone || null }),
+        body: JSON.stringify({ name }),
       });
       setUser(updated);
       setSuccess(true);
@@ -134,17 +132,6 @@ export default function ProfilePage() {
             <input type="email" value={user?.email ?? ''} disabled
               className="input-field opacity-50 cursor-not-allowed" />
             <p className="mt-1 text-xs text-slate-400">E-Mail kann nur von einem Admin geändert werden.</p>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
-              WhatsApp-Nummer
-            </label>
-            <input type="tel" value={whatsappPhone} onChange={(e) => setWhatsappPhone(e.target.value)}
-              className="input-field" placeholder="+491234567890" />
-            <p className="mt-1 text-xs text-slate-400">
-              Internationales Format, z. B. +491234567890. Wird für Aufgabenbenachrichtigungen verwendet.
-            </p>
           </div>
 
           <div className="flex justify-end pt-1">

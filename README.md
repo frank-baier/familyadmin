@@ -112,9 +112,6 @@ docker compose -f docker-compose.prod.yml restart backend
 | `DATABASE_PASSWORD` | Postgres password |
 | `JWT_SECRET` | Random string, min 64 characters |
 | `APP_FRONTEND_URL` | `https://<your-domain>` (used in notification links) |
-| `TWILIO_ACCOUNT_SID` | Twilio account SID |
-| `TWILIO_AUTH_TOKEN` | Twilio auth token |
-| `TWILIO_WHATSAPP_FROM` | `whatsapp:+14155238886` |
 | `NEXT_PUBLIC_API_URL` | `https://<your-domain>` (build-time, baked into frontend image) |
 @
 ---
@@ -152,10 +149,10 @@ backend/src/main/resources/db/migration/V{N+1}__description.sql
 
 
 Query the database
-docker compose -f docker-compose.prod.yml exec postgres psql -U familyadmin -c "SELECT name, whatsapp_phone FROM users;"
+docker compose -f docker-compose.prod.yml exec postgres psql -U familyadmin -c "SELECT name, email, role FROM users;"
 
 See logs
-docker compose -f docker-compose.prod.yml logs backend | grep -i "skip\|phone\|notification\|assigned" | tail -20                                                    
+docker compose -f docker-compose.prod.yml logs backend | grep -i "notification\|assigned" | tail -20                                                    
 
 
 

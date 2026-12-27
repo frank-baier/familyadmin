@@ -53,7 +53,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/auth/**", "/actuator/health", "/api/webhooks/whatsapp", "/api/recipes/*/photo", "/api/trips/ingest/email", "/api/health/ingest", "/api/public/**", "/error").permitAll()
+                        .requestMatchers("/api/auth/**", "/actuator/health", "/api/recipes/*/photo", "/api/trips/ingest/email", "/api/health/ingest", "/api/public/**", "/error").permitAll()
                         .requestMatchers(this::requiresModule).access(this::moduleAccess)
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex

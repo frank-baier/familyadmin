@@ -21,7 +21,7 @@ public class ProfileController {
     @PutMapping
     public ResponseEntity<UserResponse> updateProfile(@AuthenticationPrincipal User user,
                                                       @Valid @RequestBody UpdateProfileRequest request) {
-        User updated = userService.updateProfile(user.getId(), request.name(), request.whatsappPhone());
+        User updated = userService.updateProfile(user.getId(), request.name());
         return ResponseEntity.ok(UserResponse.from(updated));
     }
 }

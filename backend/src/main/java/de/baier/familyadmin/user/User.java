@@ -45,10 +45,6 @@ public class User implements UserDetails {
     @Builder.Default
     private Role role = Role.MEMBER;
 
-    /** WhatsApp phone number in E.164 format, e.g. +491234567890 */
-    @Column(name = "whatsapp_phone")
-    private String whatsappPhone;
-
     /** Module apps this user may use (see AppModule); ignored for admins, who get all. */
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "modules", nullable = false, columnDefinition = "text[]")

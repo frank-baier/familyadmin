@@ -25,7 +25,7 @@ public class UserService implements UserDetailsService {
     }
 
     @Transactional
-    public User createUser(String name, String email, String rawPassword, Role role, String whatsappPhone) {
+    public User createUser(String name, String email, String rawPassword, Role role) {
         if (userRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("Diese E-Mail-Adresse ist bereits registriert: " + email);
         }
@@ -34,7 +34,6 @@ public class UserService implements UserDetailsService {
                 .email(email)
                 .password(passwordEncoder.encode(rawPassword))
                 .role(role)
-                .whatsappPhone(whatsappPhone)
                 .build();
         return userRepository.save(user);
     }
@@ -49,7 +48,7 @@ public class UserService implements UserDetailsService {
     }
 
     @Transactional
-    public User updateUser(UUID id, String name, String email, Role role, String whatsappPhone) {
+    public User updateUser(UUID id, String name, String email, Role role) {
         User user = findById(id);
         if (!user.getEmail().equals(email) && userRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("Diese E-Mail-Adresse ist bereits registriert: " + email);
@@ -57,7 +56,6 @@ public class UserService implements UserDetailsService {
         user.setName(name);
         user.setEmail(email);
         user.setRole(role);
-        user.setWhatsappPhone(whatsappPhone);
         return userRepository.save(user);
     }
 
@@ -69,10 +67,9 @@ public class UserService implements UserDetailsService {
     }
 
     @Transactional
-    public User updateProfile(UUID id, String name, String whatsappPhone) {
+    public User updateProfile(UUID id, String name) {
         User user = findById(id);
         user.setName(name);
-        user.setWhatsappPhone(whatsappPhone);
         return userRepository.save(user);
     }
 

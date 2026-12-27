@@ -11,7 +11,6 @@ interface UserEntry {
   name: string;
   email: string;
   role: 'ADMIN' | 'MEMBER';
-  whatsappPhone?: string;
   modules?: string[];
 }
 
@@ -145,9 +144,6 @@ export default function AdminUsersPage() {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-slate-900 truncate">{u.name}</p>
                   <p className="text-xs text-slate-500 truncate">{u.email}</p>
-                  {u.whatsappPhone && (
-                    <p className="text-xs text-emerald-600 truncate">{u.whatsappPhone}</p>
-                  )}
                   {u.role !== 'ADMIN' && (
                     <p className="text-xs text-slate-400 truncate">
                       Apps: {MODULES.filter((m) => u.modules?.includes(m.key)).map((m) => m.name).join(', ') || 'keine'}
@@ -270,7 +266,6 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [whatsappPhone, setWhatsappPhone] = useState('');
   const [role, setRole] = useState<'ADMIN' | 'MEMBER'>('MEMBER');
   const [modules, setModules] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -282,12 +277,12 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
     try {
       const user = await apiFetch<UserEntry>('/api/admin/users', {
         method: 'POST',
-        body: JSON.stringify({ name, email, password, whatsappPhone: whatsappPhone || null, modules }),
+        body: JSON.stringify({ name, email, password, modules }),
       });
       if (role === 'ADMIN') {
         const updated = await apiFetch<UserEntry>(`/api/admin/users/${user.id}`, {
           method: 'PUT',
-          body: JSON.stringify({ name, email, role, whatsappPhone: whatsappPhone || null }),
+          body: JSON.stringify({ name, email, role }),
         });
         onCreated(updated);
       } else {
@@ -313,9 +308,6 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
         <Field label="Passwort">
           <input type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} className="input-field" placeholder="Mind. 8 Zeichen" />
         </Field>
-        <Field label="Mobilnummer">
-          <input type="tel" value={whatsappPhone} onChange={(e) => setWhatsappPhone(e.target.value)} className="input-field" placeholder="+491234567890" />
-        </Field>
         <Field label="Rolle">
           <select value={role} onChange={(e) => setRole(e.target.value as 'ADMIN' | 'MEMBER')} className="input-field">
             <option value="MEMBER">Mitglied</option>
@@ -340,7 +332,6 @@ function EditUserModal({ user, onClose, onSaved }: { user: UserEntry; onClose: (
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
   const [role, setRole] = useState<'ADMIN' | 'MEMBER'>(user.role);
-  const [whatsappPhone, setWhatsappPhone] = useState(user.whatsappPhone ?? '');
   const [modules, setModules] = useState<string[]>(user.modules ?? ALL_MODULES);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -351,7 +342,7 @@ function EditUserModal({ user, onClose, onSaved }: { user: UserEntry; onClose: (
     try {
       const updated = await apiFetch<UserEntry>(`/api/admin/users/${user.id}`, {
         method: 'PUT',
-        body: JSON.stringify({ name, email, role, whatsappPhone: whatsappPhone || null, modules }),
+        body: JSON.stringify({ name, email, role, modules }),
       });
       onSaved(updated);
     } catch (err: unknown) {
@@ -376,9 +367,6 @@ function EditUserModal({ user, onClose, onSaved }: { user: UserEntry; onClose: (
             <option value="MEMBER">Mitglied</option>
             <option value="ADMIN">Admin</option>
           </select>
-        </Field>
-        <Field label="Mobilnummer">
-          <input type="tel" value={whatsappPhone} onChange={(e) => setWhatsappPhone(e.target.value)} className="input-field" placeholder="+491234567890" />
         </Field>
         <ModulePicker value={modules} onChange={setModules} isAdmin={role === 'ADMIN'} />
         <div className="flex justify-end gap-3 pt-2">

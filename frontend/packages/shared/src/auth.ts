@@ -11,7 +11,6 @@ export interface User {
   name: string;
   email: string;
   role: 'ADMIN' | 'MEMBER';
-  whatsappPhone?: string;
   /** Module apps this user may open (admins: all). */
   modules?: string[];
   /** A Google account is linked for "Mit Google anmelden". */
