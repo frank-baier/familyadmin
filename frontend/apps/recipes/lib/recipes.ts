@@ -231,3 +231,8 @@ export async function importFromUrl(url: string): Promise<UrlImportResult> {
     body: JSON.stringify({ url }),
   });
 }
+
+/** A day it was cooked without "Kochen" being pressed ("YYYY-MM-DD", not in the future). */
+export async function addCooking(id: string, cookedOn: string): Promise<void> {
+  return apiFetch<void>(`/api/recipes/${id}/cookings`, { method: 'POST', body: JSON.stringify({ cookedOn }) });
+}

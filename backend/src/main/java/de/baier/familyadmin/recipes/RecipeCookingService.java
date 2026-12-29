@@ -1,5 +1,6 @@
 package de.baier.familyadmin.recipes;
 
+import de.baier.familyadmin.exception.ResourceNotFoundException;
 import de.baier.familyadmin.user.User;
 
 import lombok.RequiredArgsConstructor;
@@ -44,9 +45,25 @@ public class RecipeCookingService {
         }
     }
 
-    /** Taken out of the session soon after joining it: it was not cooked after all. */
+    /** Added by hand afterwards ("Kochen" was forgotten): any past day, once per day. */
+    public void recordOn(UUID recipeId, LocalDate day, User user) {
+        LocalDate today = LocalDate.now(ZONE);
+        if (day.isAfter(today)) throw new IllegalArgumentException("Der Tag liegt in der Zukunft.");
+        if (day.isBefore(today.minusYears(30))) throw new IllegalArgumentException("Der Tag liegt zu weit zurück.");
+        int added = jdbc.update("""
+                INSERT INTO recipe_cookings (recipe_id, cooked_on, cooked_by)
+                SELECT id, ?, ? FROM recipes WHERE id = ?
+                ON CONFLICT DO NOTHING""", day, user.getId(), recipeId);
+        if (added == 0 && jdbc.queryForObject("SELECT COUNT(*) FROM recipes WHERE id = ?", Integer.class, recipeId) == 0) {
+            throw new ResourceNotFoundException("Recipe not found");
+        }
+    }
+
+    /** Taken out of the session soon after joining it: it was not cooked after all. Only today's
+     *  entry goes: a past day added by hand in the meantime stays. */
     public void retractRecent(UUID recipeId) {
-        jdbc.update("DELETE FROM recipe_cookings WHERE recipe_id = ? AND created_at > NOW() - INTERVAL '15 minutes'", recipeId);
+        jdbc.update("DELETE FROM recipe_cookings WHERE recipe_id = ? AND cooked_on = ? AND created_at > NOW() - INTERVAL '15 minutes'",
+                recipeId, LocalDate.now(ZONE));
     }
 
     public void delete(UUID recipeId, UUID cookingId) {

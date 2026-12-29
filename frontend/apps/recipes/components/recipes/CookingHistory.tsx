@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorNote } from '@familyadmin/shared/design/Page';
-import { Group, IconButton, Row, SectionHead, confirmSheet } from '@familyadmin/shared/foundation/Design';
+import { Button, Group, IconButton, Row, SectionHead, Sheet, TextAction, confirmSheet } from '@familyadmin/shared/foundation/Design';
+import { DatePicker } from '@familyadmin/shared/foundation/DesignForm';
 import { toast } from '@familyadmin/shared/foundation/toast';
 import { cookSessionSaved } from '@/lib/cook-session';
-import { deleteCooking, getCookings } from '@/lib/recipes';
+import { addCooking, deleteCooking, getCookings } from '@/lib/recipes';
 import type { Cooking } from '@/lib/recipes';
 
 const dateLabel = (iso: string) => new Date(`${iso}T12:00:00`)
@@ -15,6 +16,10 @@ const dateLabel = (iso: string) => new Date(`${iso}T12:00:00`)
 export function CookingHistory({ recipeId, cooking }: { recipeId: string; cooking: boolean }) {
   const [entries, setEntries] = useState<Cooking[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [day, setDay] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const load = useCallback(() => cookSessionSaved().then(() => getCookings(recipeId))
     .then((found) => { setEntries(found); setFailed(false); })
@@ -31,12 +36,36 @@ export function CookingHistory({ recipeId, cooking }: { recipeId: string; cookin
     }
   }
 
+  function openAdd() {
+    setDay(today());
+    setAddError(null);
+    setAdding(true);
+  }
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (!day) return;
+    if (entries?.some((x) => x.cookedOn === day)) { setAddError(`Der ${dateLabel(day)} steht schon in der Liste.`); return; }
+    setBusy(true);
+    setAddError(null);
+    try {
+      await addCooking(recipeId, day);
+      setAdding(false);
+      await load();
+    } catch (err) {
+      setAddError(err instanceof Error && err.message ? err.message : 'Der Kochtag konnte nicht eingetragen werden.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!entries && !failed) return null;
   return (
     <section>
-      <SectionHead title="Gekocht" count={entries?.length || undefined} />
+      <SectionHead title="Gekocht" count={entries?.length || undefined}
+        action={!failed && <TextAction onClick={openAdd}>Nachtragen</TextAction>} />
       {failed ? <ErrorNote onRetry={load}>Die Kochvorgänge konnten nicht geladen werden.</ErrorNote>
-        : !entries?.length ? <p className="fa-quiet">Noch nie. Tippe beim nächsten Mal auf „Kochen“, dann steht es hier.</p> : (
+        : !entries?.length ? <p className="fa-quiet">Noch nie. Tippe beim nächsten Mal auf „Kochen“ oder trage einen Tag nach.</p> : (
           <Group label="Kochvorgänge">
             {entries.map((e) => (
               <Row key={e.id} title={dateLabel(e.cookedOn)} subtitle={e.cookedBy ?? undefined}
@@ -44,6 +73,17 @@ export function CookingHistory({ recipeId, cooking }: { recipeId: string; cookin
             ))}
           </Group>
         )}
+      <Sheet open={adding} onClose={() => setAdding(false)} title="Kochtag nachtragen" closeLabel="Schließen"
+        foot={<Button variant="primary" type="submit" form={ADD_FORM} busy={busy} disabled={!day}>Eintragen</Button>}>
+        <form id={ADD_FORM} onSubmit={add} className="ds-stack">
+          <DatePicker label="Gekocht am" value={day} onChange={setDay} locale="de-DE" max={today()} />
+          {addError && <ErrorNote>{addError}</ErrorNote>}
+        </form>
+      </Sheet>
     </section>
   );
 }
+
+const ADD_FORM = 'cooking-add';
+/** Today in the browser's time zone, as an ISO date. */
+const today = () => new Date().toLocaleDateString('sv-SE');

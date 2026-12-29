@@ -11,7 +11,10 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
+import de.baier.familyadmin.exception.ResourceNotFoundException;
+
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -55,6 +58,26 @@ class RecipeCookingServiceTest {
         jdbc.update("UPDATE recipe_cookings SET created_at = NOW() WHERE recipe_id = ?", recipe);
         cookings.retractRecent(recipe);
         assertThat(cookings.list(recipe)).isEmpty();
+    }
+
+    @Test
+    void aPastDayCanBeAddedOnceButNotTheFuture() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Europe/Berlin"));
+        cookings.recordOn(recipe, today.minusDays(5), user);
+        cookings.recordOn(recipe, today.minusDays(5), user);
+        assertThat(cookings.list(recipe)).singleElement().satisfies(c -> assertThat(c.cookedOn()).isEqualTo(today.minusDays(5)));
+
+        assertThatThrownBy(() -> cookings.recordOn(recipe, today.plusDays(1), user)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> cookings.recordOn(UUID.randomUUID(), today, user)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void retractingTheSessionKeepsADayAddedByHand() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Europe/Berlin"));
+        cookings.recordOn(recipe, today.minusDays(2), user);
+        cookings.record(List.of(recipe), user);
+        cookings.retractRecent(recipe);
+        assertThat(cookings.list(recipe)).singleElement().satisfies(c -> assertThat(c.cookedOn()).isEqualTo(today.minusDays(2)));
     }
 
     @Test

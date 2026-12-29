@@ -40,6 +40,7 @@ public class RecipeController {
                               @Size(max = 30) List<@NotNull UUID> removedIds) {}
     record RatingRequest(@DecimalMin("1") @DecimalMax("5") @Digits(integer = 1, fraction = 1) BigDecimal rating) {}
     record CookingsRequest(@NotEmpty @Size(max = 30) List<@NotNull UUID> recipeIds) {}
+    record CookingDayRequest(@NotNull java.time.LocalDate cookedOn) {}
 
     @GetMapping
     public ResponseEntity<RecipePage> getAll(
@@ -112,6 +113,14 @@ public class RecipeController {
     public ResponseEntity<Void> recordCookings(@Valid @RequestBody CookingsRequest request,
                                                @AuthenticationPrincipal User currentUser) {
         recipeCookingService.record(request.recipeIds(), currentUser);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** A day it was cooked without "Kochen" being pressed. */
+    @PostMapping("/{id}/cookings")
+    public ResponseEntity<Void> addCooking(@PathVariable UUID id, @Valid @RequestBody CookingDayRequest request,
+                                           @AuthenticationPrincipal User currentUser) {
+        recipeCookingService.recordOn(id, request.cookedOn(), currentUser);
         return ResponseEntity.noContent().build();
     }
 
