@@ -5,6 +5,7 @@ import de.baier.familyadmin.user.User;
    
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,6 +29,7 @@ public record RecipeResponse(
         Creator createdBy,
         List<IngredientResponse> ingredients,
         List<StepResponse> steps,
+        LocalDate lastCookedOn,
         Instant createdAt,
         Instant updatedAt
 ) {
@@ -74,6 +76,7 @@ public record RecipeResponse(
                 Creator.from(recipe.getCreatedBy()),
                 recipe.getIngredients().stream().map(IngredientResponse::from).toList(),
                 recipe.getSteps().stream().map(StepResponse::from).toList(),
+                recipe.getLastCookedOn(),
                 recipe.getCreatedAt(),
                 recipe.getUpdatedAt()
         );

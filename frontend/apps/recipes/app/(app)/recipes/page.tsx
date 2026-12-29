@@ -356,7 +356,7 @@ export default function RecipesPage() {
         <HeadAction primary label="Neues Rezept" icon="plus" onClick={() => router.push('/recipes/new')} />
       </>
     )}>
-      <Search value={query} onChange={handleSearchChange} placeholder="Rezept suchen" clearLabel="Suche leeren" />
+      <Search value={query} onChange={handleSearchChange} placeholder="Rezept oder Zutat suchen" clearLabel="Suche leeren" />
       <div className="fa-filter">
         <Select label="Kategorie" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
           <option value="">Alle</option>
@@ -390,20 +390,24 @@ export default function RecipesPage() {
             <TileGrid label="Rezepte">
               {filteredRecipes.map((r) => (
                 <MediaTile key={r.id} href={`/recipes/${r.id}`} link={appLink} ratio={4 / 3} art={<RecipePhoto url={r.photoUrl} />}
-                  title={r.title} subtitle={[r.rating != null && `${formatRating(r.rating)} von 5`, totalTime(r)].filter(Boolean).join(' · ')} />
+                  title={r.title} subtitle={[matchedIngredient(r, query), r.rating != null && `${formatRating(r.rating)} von 5`, totalTime(r)].filter(Boolean).join(' · ')} />
               ))}
             </TileGrid>
           ) : desk && !selectMode ? (
             <Table<Recipe> label="Rezepte" rows={filteredRecipes} rowKey={(r) => r.id} columns={[
-              { id: 'title', head: 'Name', wrap: true, cell: (r) => <Link className="fa-name" href={`/recipes/${r.id}`}>{r.title}</Link> },
+              { id: 'title', head: 'Name', wrap: true, cell: (r) => {
+                const hit = matchedIngredient(r, query);
+                return <><Link className="fa-name" href={`/recipes/${r.id}`}>{r.title}</Link>{hit && <span className="ds-muted"> · {hit}</span>}</>;
+              } },
               { id: 'rating', head: 'Bewertung', cell: (r) => <RatingButton title={r.title} rating={r.rating} onChange={(next) => handleRatingChange(r.id, next)} /> },
+              { id: 'cooked', head: 'Zuletzt gekocht', drop: 2, cell: (r) => r.lastCookedOn ? <span className="ds-num">{cookedDate(r.lastCookedOn)}</span> : '' },
               { id: 'time', head: 'Zeit', drop: 1, cell: (r) => totalTime(r) ?? '' },
               { id: 'categories', head: 'Kategorien', wrap: true, cell: (r) => categoryLine(r) ?? '' },
             ]} />
           ) : (
             <Group label="Rezepte" long>
               {filteredRecipes.map((r) => (
-                <Row key={r.id} title={r.title} wrap subtitle={[categoryLine(r), totalTime(r)].filter(Boolean)} size="media"
+                <Row key={r.id} title={r.title} wrap subtitle={[matchedIngredient(r, query), r.lastCookedOn && `Gekocht ${cookedDate(r.lastCookedOn)}`, totalTime(r), categoryLine(r)].filter(Boolean)} size="media"
                   lead={<span className="fa-thumb fa-thumb--photo"><RecipePhoto url={r.photoUrl} sizes="64px" /></span>}
                   {...(selectMode
                     ? { select: { selected: selectedIds.has(r.id), onChange: () => toggleSelectRecipe(r.id) } }
@@ -453,4 +457,13 @@ export default function RecipesPage() {
 }
 
 const titleList = (titles: string[]) => (titles.length > 8 ? `${titles.slice(0, 8).join(', ')} und ${titles.length - 8} weitere` : titles.join(', '));
+/** Found through an ingredient, not the title: which one ("mit Hackfleisch"). */
+const matchedIngredient = (r: Recipe, query: string) => {
+  const q = query.trim().toLowerCase();
+  if (!q || r.title.toLowerCase().includes(q)) return null;
+  const hit = r.ingredients.find((i) => i.name.toLowerCase().includes(q));
+  return hit ? `mit ${hit.name}` : null;
+};
+const cookedDate = (iso: string) => new Date(`${iso}T12:00:00`)
+  .toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
 const totalTime = (r: Recipe) => formatMinutes(r.totalMinutes ?? (r.prepMinutes ?? 0) + (r.cookMinutes ?? 0));

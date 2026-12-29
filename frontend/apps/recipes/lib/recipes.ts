@@ -44,6 +44,7 @@ export interface Recipe {
   createdBy: Pick<User, 'id' | 'name'>;
   ingredients: RecipeIngredient[];
   steps: RecipeStep[];
+  lastCookedOn: string | null; // "YYYY-MM-DD", null = never cooked
   createdAt: string;   // ISO datetime string
   updatedAt: string;   // ISO datetime string
 }

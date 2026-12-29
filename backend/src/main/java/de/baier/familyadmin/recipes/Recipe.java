@@ -4,12 +4,14 @@ import de.baier.familyadmin.user.User;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.Formula;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -89,6 +91,10 @@ public class Recipe {
     @OrderBy("position ASC")
     @Builder.Default
     private List<RecipeStep> steps = new ArrayList<>();
+
+    /** Day of the most recent entry in recipe_cookings; null = never cooked. Read-only. */
+    @Formula("(SELECT MAX(c.cooked_on) FROM recipe_cookings c WHERE c.recipe_id = id)")
+    private LocalDate lastCookedOn;
 
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)

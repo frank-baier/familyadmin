@@ -45,7 +45,9 @@ public class RecipeService {
 
     @Transactional(readOnly = true)
     public List<Recipe> search(String query) {
-        return recipeRepository.findByTitleContainingIgnoreCase(query);
+        String escaped = query.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return recipeRepository.searchByTitleOrIngredient("%" + escaped + "%");
     }
 
     public Recipe createRecipe(RecipeRequest req, User currentUser) {
