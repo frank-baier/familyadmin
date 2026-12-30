@@ -2,6 +2,7 @@ package de.baier.familyadmin.travel;
 
 import de.baier.familyadmin.documents.Document;
 
+import de.baier.familyadmin.ai.AnthropicChatService;
 import de.baier.familyadmin.ai.OllamaService;
 import de.baier.familyadmin.documents.DocumentRepository;
 import de.baier.familyadmin.user.User;
@@ -10,6 +11,7 @@ import de.baier.familyadmin.user.UserService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -60,6 +62,8 @@ public class TripAutoLinkerService {
     private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
 
     private final OllamaService ollamaService;
+    private final AnthropicChatService anthropicChatService;
+    private final JdbcTemplate jdbcTemplate;
     private final TripRepository tripRepository;
     private final TripDocumentRepository tripDocumentRepository;
     private final TransportLegRepository transportLegRepository;
@@ -87,6 +91,23 @@ public class TripAutoLinkerService {
             LocalDate startDate = resolveDate(analysis.map(TravelDocumentAnalysis::startDate).orElse(null), folderYear, true);
             LocalDate endDate   = resolveDate(analysis.map(TravelDocumentAnalysis::endDate).orElse(null), folderYear, false);
 
+            // A trip folder whose other documents already belong to a trip: that trip, whatever the LLM says
+            Optional<UUID> folderTrip = folderTrip("Reisen", folderSubcategory, folderYear, documentId);
+            if (folderTrip.isPresent()) {
+                Trip trip = tripRepository.findById(folderTrip.get()).orElseThrow();
+                log.info("Document {} is in the folder of trip '{}'", documentId, trip.getTitle());
+                applyToTrip(trip, documentId, analysis);
+                return;
+            }
+
+            // Already on a trip (e.g. merged by hand): keep it there, only add what the document describes
+            Optional<UUID> linked = jdbcTemplate.queryForList(
+                    "SELECT trip_id FROM trip_documents WHERE document_id = ?", UUID.class, documentId).stream().findFirst();
+            if (linked.isPresent()) {
+                applyToTrip(tripRepository.findById(linked.get()).orElseThrow(), documentId, analysis);
+                return;
+            }
+
             if (isPastTrip(startDate, endDate, folderYear, folderSubcategory)) {
                 log.info("Document {} belongs to a past trip (folder={}, year={}, start={}), skipping auto-link",
                         documentId, folderSubcategory, folderYear, startDate);
@@ -99,33 +120,75 @@ public class TripAutoLinkerService {
             }
 
             Trip trip = findOrCreateTrip(destination, folderSubcategory, startDate, endDate, analysis, uploader);
-
-            // Link document → trip
-            if (!tripDocumentRepository.existsByDocumentId(documentId)) {
-                Document doc = documentRepository.findById(documentId)
-                        .orElseThrow(() -> new IllegalStateException("Document not found: " + documentId));
-                tripDocumentRepository.save(TripDocument.builder().trip(trip).document(doc).build());
-                log.info("Linked document '{}' to trip '{}'", doc.getFilename(), trip.getTitle());
-            }
-
-            // Create structured entries based on document type
-            analysis.ifPresent(a -> {
-                String type = a.documentType();
-                log.debug("Document {} LLM type: {}", documentId, type);
-                if ("flight".equals(type) && a.flight() != null) {
-                    addFlightEntry(trip, a.flight());
-                } else if ("accommodation".equals(type) && a.accommodation() != null) {
-                    addAccommodationKeyInfo(trip, a.accommodation());
-                } else if ("car_rental".equals(type)) {
-                    addCarRentalKeyInfo(trip, a);
-                } else {
-                    log.info("Document {} classified as '{}' — no structured entry created", documentId, type);
-                }
-            });
+            applyToTrip(trip, documentId, analysis);
 
         } catch (Exception e) {
             log.error("Trip auto-linking failed for document {}: {}", documentId, e.getMessage(), e);
         }
+    }
+
+    /**
+     * Links the document to the trip (moving an existing link to another trip) and adds the
+     * flight, accommodation or car rental it describes; a cancellation removes the flight.
+     */
+    public void applyToTrip(Trip detached, UUID documentId, Optional<TravelDocumentAnalysis> analysis) {
+        // Callers may pass a trip loaded elsewhere; key infos are lazy, so work on a managed copy
+        Trip trip = tripRepository.findById(detached.getId()).orElseThrow();
+        Document doc = documentRepository.findById(documentId)
+                .orElseThrow(() -> new IllegalStateException("Document not found: " + documentId));
+        int moved = jdbcTemplate.update("DELETE FROM trip_documents WHERE document_id = ? AND trip_id <> ?",
+                documentId, trip.getId());
+        if (tripDocumentRepository.findByTripIdAndDocumentId(trip.getId(), documentId).isEmpty()) {
+            tripDocumentRepository.save(TripDocument.builder().trip(trip).document(doc).build());
+            log.info("Linked document '{}' to trip '{}'{}", doc.getFilename(), trip.getTitle(),
+                    moved > 0 ? " (moved from another trip)" : "");
+        }
+
+        analysis.ifPresent(a -> {
+            String type = a.documentType();
+            log.debug("Document {} LLM type: {}", documentId, type);
+            if ("cancellation".equals(type)) {
+                removeCancelledFlight(trip, a.flight(), doc.getFilename());
+            } else if ("flight".equals(type) && a.flight() != null) {
+                addFlightEntry(trip, a.flight());
+            } else if ("accommodation".equals(type) && a.accommodation() != null) {
+                addAccommodationKeyInfo(trip, a.accommodation());
+            } else if ("car_rental".equals(type)) {
+                addCarRentalKeyInfo(trip, a);
+            } else {
+                log.info("Document {} classified as '{}' — no structured entry created", documentId, type);
+            }
+        });
+    }
+
+    /**
+     * The trip most other documents of the same folder belong to (ties: the most recently created
+     * trip), or empty when none of them is linked. {@code excludeDocumentId} may be null.
+     */
+    public Optional<UUID> folderTrip(String category, String subcategory, Integer year, UUID excludeDocumentId) {
+        if (!StringUtils.hasText(subcategory)) return Optional.empty();
+        List<UUID> ids = jdbcTemplate.queryForList("""
+                SELECT td.trip_id FROM documents d
+                JOIN trip_documents td ON td.document_id = d.id
+                JOIN trips t ON t.id = td.trip_id
+                WHERE d.category = ? AND d.subcategory = ? AND d.year IS NOT DISTINCT FROM ?
+                  AND d.id IS DISTINCT FROM ?
+                GROUP BY td.trip_id, t.created_at
+                ORDER BY count(*) DESC, t.created_at DESC
+                LIMIT 1""", UUID.class, category, subcategory, year, excludeDocumentId);
+        return ids.stream().findFirst();
+    }
+
+    private void removeCancelledFlight(Trip trip, TravelDocumentAnalysis.FlightInfo f, String filename) {
+        String flightNum = f != null && StringUtils.hasText(f.flightNumber())
+                ? f.flightNumber().toUpperCase().replaceAll("\\s+", "") : null;
+        if (flightNum == null || !FLIGHT_NUMBER_PATTERN.matcher(flightNum).matches()) {
+            log.info("Cancellation '{}' names no flight number, trip '{}' unchanged", filename, trip.getTitle());
+            return;
+        }
+        int removed = jdbcTemplate.update(
+                "DELETE FROM transport_legs WHERE trip_id = ? AND upper(flight_number) = ?", trip.getId(), flightNum);
+        log.info("Cancellation '{}': removed {} leg(s) {} from trip '{}'", filename, removed, flightNum, trip.getTitle());
     }
 
     // ── LLM Analysis ──────────────────────────────────────────────────────────
@@ -136,6 +199,16 @@ public class TripAutoLinkerService {
         }
         String excerpt = text.length() > MAX_TEXT_FOR_LLM ? extractRelevantExcerpt(text) : text;
         String prompt = buildPrompt(excerpt, folderHint);
+        if (anthropicChatService.isConfigured()) {
+            try {
+                var result = anthropicChatService.complete(
+                        "You extract structured data from travel documents and answer with JSON only.", prompt);
+                log.info("Travel analysis with Claude ({}): ${}", anthropicChatService.model(), result.costUsd());
+                return parseAnalysis(result.text());
+            } catch (Exception e) {
+                log.warn("Claude travel analysis failed, falling back to Ollama: {}", e.getMessage());
+            }
+        }
         try {
             String response = ollamaService.generate(prompt);
             return parseAnalysis(response);
@@ -174,6 +247,7 @@ public class TripAutoLinkerService {
 
                 IMPORTANT: If the document is a flight booking confirmation, e-ticket, itinerary, or receipt from any airline booking site (FlightNetwork, Check24, Expedia, etc.), set documentType to "flight".
                 If the document mentions car, campervan, motorhome, or vehicle rental, set documentType to "car_rental".
+                If the document confirms a CANCELLATION (Stornobestätigung, cancellation confirmation, booking cancelled, refund of a cancelled flight), set documentType to "cancellation" and put the cancelled flight's number into "flight". A mere schedule change or re-accommodation offer is NOT a cancellation.
                 If the document mentions hotel, apartment, hostel, holiday park, caravan park, resort, campground, Airbnb, guest house, or any accommodation/lodging booking, set documentType to "accommodation".
 
                 Document:
@@ -181,7 +255,7 @@ public class TripAutoLinkerService {
 
                 JSON structure:
                 {
-                  "documentType": "flight" or "accommodation" or "car_rental" or "general" or "not_travel",
+                  "documentType": "flight" or "accommodation" or "car_rental" or "cancellation" or "general" or "not_travel",
                   "tripTitle": "short descriptive trip name",
                   "destination": "main destination city or country where the travellers stay, ALWAYS its German name (e.g. Kairo, Hurghada, Mailand, Lissabon), even if the document is in English. NEVER the home airport (Basel, Mulhouse, Zürich): for a flight back home (e.g. Hurghada → Basel) use the departure city (Hurghada)",
                   "startDate": "YYYY-MM-DD or null",

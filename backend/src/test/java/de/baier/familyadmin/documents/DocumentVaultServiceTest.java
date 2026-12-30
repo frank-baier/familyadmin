@@ -17,7 +17,9 @@ class DocumentVaultServiceTest {
     private final DocumentRepository documents = mock(DocumentRepository.class);
     private final DocumentRelocationRepository relocations = mock(DocumentRelocationRepository.class);
     private final DocumentService documentService = mock(DocumentService.class);
-    private final DocumentVaultService service = new DocumentVaultService(documents, relocations, documentService);
+    private final org.springframework.context.ApplicationEventPublisher events =
+            mock(org.springframework.context.ApplicationEventPublisher.class);
+    private final DocumentVaultService service = new DocumentVaultService(documents, relocations, documentService, events);
 
     private final UUID ownerId = UUID.randomUUID();
     private final Map<UUID, Document> store = new LinkedHashMap<>();

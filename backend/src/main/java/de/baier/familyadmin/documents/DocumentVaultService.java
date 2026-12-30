@@ -29,6 +29,7 @@ public class DocumentVaultService {
     private final DocumentRepository documents;
     private final DocumentRelocationRepository relocations;
     private final DocumentService documentService;
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     public record Move(String from, String to) {}
 
@@ -70,6 +71,7 @@ public class DocumentVaultService {
             byVault.remove(from);
             moved++;
             log.info("iCloud move followed: {} → {}", from, to);
+            eventPublisher.publishEvent(new DocumentMovedEvent(doc.getId()));
         }
 
         for (String path : Optional.ofNullable(req.deleted()).orElse(List.<String>of())) {

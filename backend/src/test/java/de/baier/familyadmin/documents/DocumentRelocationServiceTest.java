@@ -18,7 +18,9 @@ class DocumentRelocationServiceTest {
 
     private final DocumentRelocationRepository relocations = mock(DocumentRelocationRepository.class);
     private final DocumentRepository documents = mock(DocumentRepository.class);
-    private final DocumentRelocationService service = new DocumentRelocationService(relocations, documents);
+    private final org.springframework.context.ApplicationEventPublisher events =
+            mock(org.springframework.context.ApplicationEventPublisher.class);
+    private final DocumentRelocationService service = new DocumentRelocationService(relocations, documents, events);
 
     private final UUID ownerId = UUID.randomUUID();
     private Document doc;
@@ -62,6 +64,7 @@ class DocumentRelocationServiceTest {
         assertThat(doc.getYear()).isNull();
         assertThat(doc.getVaultPath()).endsWith("Steuerunterlagen 2025/10 Versicherungen/Re_RuV_Audi_12.2025.pdf");
         assertThat(job.getStatus()).isEqualTo(DocumentRelocation.Status.DONE);
+        verify(events).publishEvent(new DocumentMovedEvent(doc.getId()));
     }
 
     @Test

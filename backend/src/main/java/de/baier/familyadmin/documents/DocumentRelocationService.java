@@ -2,6 +2,7 @@ package de.baier.familyadmin.documents;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +35,7 @@ public class DocumentRelocationService {
 
     private final DocumentRelocationRepository relocations;
     private final DocumentRepository documents;
+    private final ApplicationEventPublisher events;
 
     public record RelocateRequest(String folder, String filename) {}
 
@@ -122,6 +124,7 @@ public class DocumentRelocationService {
             doc.setYear(vp.year());
             doc.setVaultPath(path);
             log.info("Document {} moved in iCloud → {}", doc.getId(), path);
+            events.publishEvent(new DocumentMovedEvent(doc.getId()));
         }
         job.setStatus(DocumentRelocation.Status.DONE);
         job.setFinalPath(path);
