@@ -35,6 +35,7 @@ public class TripFolderService {
     private final TripAutoLinkerService autoLinker;
     private final TripRepository tripRepository;
     private final JdbcTemplate jdbcTemplate;
+    private final TripDocumentRanker ranker;
 
     private record FolderDoc(UUID id, UUID tripId) {}
 
@@ -78,13 +79,24 @@ public class TripFolderService {
                 WHERE d.category = ? AND d.subcategory = ? AND d.year IS NOT DISTINCT FROM ?""",
                 (rs, i) -> new FolderDoc(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)),
                 category, folder, year);
-        int added = 0;
+        // Analyse first (LLM, no transaction), then apply cancellations before bookings so a
+        // cancelled flight is not added back by its older booking confirmation.
+        record Work(UUID documentId, boolean onTrip, Optional<TravelDocumentAnalysis> analysis) {}
+        List<Work> work = new ArrayList<>();
         for (FolderDoc d : docs) {
-            if (trip.getId().equals(d.tripId())) continue;
-            // Analysis outside of any transaction (LLM call), then link + flights/hotels
-            var analysis = autoLinker.analyzeDocument(text(d.id()), folder);
-            autoLinker.applyToTrip(trip, d.id(), analysis);
-            added++;
+            boolean onTrip = trip.getId().equals(d.tripId());
+            if (onTrip && ranker.isClassified(trip.getId(), d.id())) continue;
+            work.add(new Work(d.id(), onTrip, autoLinker.analyzeDocument(text(d.id()), folder)));
+        }
+        work.sort(Comparator.comparing(w -> !w.analysis().map(a -> "cancellation".equals(a.documentType())).orElse(false)));
+        int added = 0;
+        for (Work w : work) {
+            if (w.onTrip()) {
+                autoLinker.classifyOnTrip(trip.getId(), w.documentId(), w.analysis());
+            } else {
+                autoLinker.applyToTrip(trip, w.documentId(), w.analysis());
+                added++;
+            }
         }
         boolean datesChanged = applyFolderDates(trip, folder, year);
         if (added > 0 || datesChanged) {

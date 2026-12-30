@@ -4,7 +4,9 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record TravelDocumentAnalysis(
-        String documentType,   // "flight" | "accommodation" | "car_rental" | "general" | "not_travel"
+        String documentType,   // "flight" | "accommodation" | "car_rental" | "cancellation" | "general" | "not_travel"
+        String documentRole,   // "ticket" | "confirmation" | "invoice" | "info" | "cancellation"
+        String bookingReference,
         String tripTitle,
         String destination,
         String startDate,      // "YYYY-MM-DD" or null

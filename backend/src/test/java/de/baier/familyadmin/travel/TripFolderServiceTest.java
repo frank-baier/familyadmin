@@ -14,7 +14,7 @@ class TripFolderServiceTest {
             assertThat(r[0]).isEqualTo(LocalDate.of(2027, 1, 23));
             assertThat(r[1]).isEqualTo(LocalDate.of(2027, 2, 7));
         });
-        assertThat(TripFolderService.folderDates("02_Volker JGA Belgrad 25.09.-28.09.", 2026)).hasValueSatisfying(r -> {
+        assertThat(TripFolderService.folderDates("02_JGA Belgrad 25.09.-28.09.", 2026)).hasValueSatisfying(r -> {
             assertThat(r[0]).isEqualTo(LocalDate.of(2026, 9, 25));
             assertThat(r[1]).isEqualTo(LocalDate.of(2026, 9, 28));
         });

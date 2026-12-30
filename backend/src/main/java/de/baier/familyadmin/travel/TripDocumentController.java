@@ -3,6 +3,7 @@ package de.baier.familyadmin.travel;
 import de.baier.familyadmin.documents.DocumentResponse;
 import de.baier.familyadmin.user.User;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -23,10 +24,13 @@ public class TripDocumentController {
 
     private final TripDocumentService tripDocumentService;
 
+    /** A trip document; {@code primary} = the one shown for its booking, the rest are "Weitere Belege". */
+    public record TripDocumentItem(@JsonUnwrapped DocumentResponse document, boolean primary) {}
+
     @GetMapping
-    public List<DocumentResponse> getDocuments(@PathVariable UUID tripId) {
+    public List<TripDocumentItem> getDocuments(@PathVariable UUID tripId) {
         return tripDocumentService.getDocuments(tripId).stream()
-                .map(td -> DocumentResponse.from(td.getDocument(), tripId))
+                .map(td -> new TripDocumentItem(DocumentResponse.from(td.getDocument(), tripId), td.isPrimary()))
                 .toList();
     }
 

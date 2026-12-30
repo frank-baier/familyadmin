@@ -23,6 +23,7 @@ public class TripDocumentService {
 
     private final TripDocumentRepository tripDocumentRepository;
     private final TripRepository tripRepository;
+    private final TripDocumentRanker ranker;
     private final DocumentService documentService;
     private final DocumentExportService exportService;
 
@@ -58,6 +59,8 @@ public class TripDocumentService {
         TripDocument td = getDocument(tripId, documentId);
         Document doc = td.getDocument();
         tripDocumentRepository.delete(td);
+        tripDocumentRepository.flush();
+        ranker.recompute(tripId); // another document of the booking becomes the visible one
         // delete the document itself if no other trip references it
         if (!tripDocumentRepository.existsByDocumentId(documentId)) {
             documentService.delete(doc);

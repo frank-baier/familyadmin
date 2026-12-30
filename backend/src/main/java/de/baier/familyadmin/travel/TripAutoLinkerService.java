@@ -64,6 +64,7 @@ public class TripAutoLinkerService {
     private final OllamaService ollamaService;
     private final AnthropicChatService anthropicChatService;
     private final JdbcTemplate jdbcTemplate;
+    private final TripDocumentRanker ranker;
     private final TripRepository tripRepository;
     private final TripDocumentRepository tripDocumentRepository;
     private final TransportLegRepository transportLegRepository;
@@ -136,15 +137,22 @@ public class TripAutoLinkerService {
         Trip trip = tripRepository.findById(detached.getId()).orElseThrow();
         Document doc = documentRepository.findById(documentId)
                 .orElseThrow(() -> new IllegalStateException("Document not found: " + documentId));
+        List<UUID> previousTrips = jdbcTemplate.queryForList(
+                "SELECT trip_id FROM trip_documents WHERE document_id = ? AND trip_id <> ?", UUID.class,
+                documentId, trip.getId());
         int moved = jdbcTemplate.update("DELETE FROM trip_documents WHERE document_id = ? AND trip_id <> ?",
                 documentId, trip.getId());
+        previousTrips.forEach(ranker::recompute);
         if (tripDocumentRepository.findByTripIdAndDocumentId(trip.getId(), documentId).isEmpty()) {
             tripDocumentRepository.save(TripDocument.builder().trip(trip).document(doc).build());
             log.info("Linked document '{}' to trip '{}'{}", doc.getFilename(), trip.getTitle(),
                     moved > 0 ? " (moved from another trip)" : "");
         }
 
+        // flush the new link before the JDBC updates below see it
+        tripDocumentRepository.flush();
         analysis.ifPresent(a -> {
+            ranker.classify(trip.getId(), documentId, a);
             String type = a.documentType();
             log.debug("Document {} LLM type: {}", documentId, type);
             if ("cancellation".equals(type)) {
@@ -159,6 +167,13 @@ public class TripAutoLinkerService {
                 log.info("Document {} classified as '{}' — no structured entry created", documentId, type);
             }
         });
+        ranker.recompute(trip.getId());
+    }
+
+    /** Only records which booking the document belongs to (for documents already on the trip). */
+    public void classifyOnTrip(UUID tripId, UUID documentId, Optional<TravelDocumentAnalysis> analysis) {
+        analysis.ifPresent(a -> ranker.classify(tripId, documentId, a));
+        ranker.recompute(tripId);
     }
 
     /**
@@ -256,6 +271,8 @@ public class TripAutoLinkerService {
                 JSON structure:
                 {
                   "documentType": "flight" or "accommodation" or "car_rental" or "cancellation" or "general" or "not_travel",
+                  "documentRole": "ticket" (e-ticket, itinerary/Reiseroute, boarding pass, voucher) or "confirmation" (booking confirmation, reservation details) or "invoice" (invoice, receipt, payment confirmation) or "info" (messages, important information, schedule changes) or "cancellation",
+                  "bookingReference": "the provider's booking/confirmation number (PNR, Trip.com Buchungsnummer, Booking.com confirmation number) or null",
                   "tripTitle": "short descriptive trip name",
                   "destination": "main destination city or country where the travellers stay, ALWAYS its German name (e.g. Kairo, Hurghada, Mailand, Lissabon), even if the document is in English. NEVER the home airport (Basel, Mulhouse, Zürich): for a flight back home (e.g. Hurghada → Basel) use the departure city (Hurghada)",
                   "startDate": "YYYY-MM-DD or null",
@@ -391,6 +408,11 @@ public class TripAutoLinkerService {
             // e.g. the booking code "2ZG2FH" taken for a flight number
             log.info("'{}' is no flight number (booking code?), ignored", flightNum);
             flightNum = null;
+        }
+
+        if (flightNum != null && ranker.flightCancelled(trip.getId(), flightNum)) {
+            log.info("Flight {} was cancelled (cancellation on trip '{}'), no transport leg created", flightNum, trip.getTitle());
+            return;
         }
 
         if (flightNum == null && !StringUtils.hasText(f.departureAirport()) && !StringUtils.hasText(f.arrivalAirport())) {

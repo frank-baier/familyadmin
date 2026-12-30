@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { ErrorNote, LoadingRows } from '@familyadmin/shared/design/Page';
 import {
-  ButtonRow, EmptyState, Group, IconButton, IconChip, Row, SectionHead, Segment, confirmSheet,
+  ButtonRow, Disclosure, EmptyState, Group, IconButton, IconChip, Row, SectionHead, Segment, confirmSheet,
 } from '@familyadmin/shared/foundation/Design';
 import { FileButton } from '@familyadmin/shared/foundation/DesignFile';
 import { toast } from '@familyadmin/shared/foundation/toast';
@@ -110,6 +110,22 @@ export function DocumentsList({ tripId, emailToken }: DocumentsListProps) {
     ? a.filename.localeCompare(b.filename, 'de', { sensitivity: 'base' })
     : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
 
+  // Per booking only the most important document is shown; the rest is folded away
+  const main = sorted.filter((d) => d.primary !== false);
+  const more = sorted.filter((d) => d.primary === false);
+
+  const renderRow = (doc: TripDocument) => (
+    <Row key={doc.id} lead={<IconChip icon={docIcon(doc.contentType)} color="neutral" size="md" />} title={doc.filename}
+                subtitle={[formatFileSize(doc.fileSize), formatDate(doc.createdAt), doc.source === 'EMAIL' && 'per E-Mail'].filter(Boolean)}
+                onClick={() => handleOpen(doc)}
+                endAction={(
+                  <>
+                    <IconButton label={`„${doc.filename}“ herunterladen`} icon="arrowDownLeft" onClick={() => handleDownload(doc)} />
+                    <IconButton label={`„${doc.filename}“ löschen`} icon="trash" onClick={() => handleDelete(doc)} />
+                  </>
+                )} />
+  );
+
   return (
     <div className="ds-stack">
       <ButtonRow align="start">
@@ -120,23 +136,21 @@ export function DocumentsList({ tripId, emailToken }: DocumentsListProps) {
         <EmptyState icon="folder" title="Noch keine Dokumente" text="Lade eine Datei hoch oder leite eine Buchungsmail weiter." />
       ) : (
         <section>
-          <SectionHead title="Dokumente" count={docs.length} action={docs.length > 1 && (
+          <SectionHead title="Dokumente" count={main.length} action={docs.length > 1 && (
             <Segment small inline label="Sortierung" value={sortBy} onChange={setSortBy}
               options={[{ value: 'date', label: 'Datum' }, { value: 'name', label: 'A–Z' }]} />
           )} />
           <Group label="Dokumente" long>
-            {sorted.map((doc) => (
-              <Row key={doc.id} lead={<IconChip icon={docIcon(doc.contentType)} color="neutral" size="md" />} title={doc.filename}
-                subtitle={[formatFileSize(doc.fileSize), formatDate(doc.createdAt), doc.source === 'EMAIL' && 'per E-Mail'].filter(Boolean)}
-                onClick={() => handleOpen(doc)}
-                endAction={(
-                  <>
-                    <IconButton label={`„${doc.filename}“ herunterladen`} icon="arrowDownLeft" onClick={() => handleDownload(doc)} />
-                    <IconButton label={`„${doc.filename}“ löschen`} icon="trash" onClick={() => handleDelete(doc)} />
-                  </>
-                )} />
-            ))}
+            {main.map(renderRow)}
           </Group>
+          {more.length > 0 && (
+            <Disclosure className="mt-3" icon="clip" title="Weitere Belege"
+              summary={`${more.length} Bestätigung${more.length !== 1 ? 'en' : ''}, Zahlungsbelege und Infos zu denselben Buchungen`}>
+              <Group label="Weitere Belege" long>
+                {more.map(renderRow)}
+              </Group>
+            </Disclosure>
+          )}
         </section>
       )}
       <Group label="Per E-Mail" foot="Buchungsbestätigungen an diese Adresse weiterleiten, dann erscheinen sie hier.">

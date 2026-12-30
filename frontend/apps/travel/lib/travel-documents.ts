@@ -13,6 +13,8 @@ export interface TripDocument {
   uploadedBy: User;
   downloadUrl: string;
   createdAt: string;
+  /** Most important document of its booking; false = listed under "Weitere Belege". Missing = shown. */
+  primary?: boolean;
 }
 
 export async function getDocuments(tripId: string): Promise<TripDocument[]> {

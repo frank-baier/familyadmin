@@ -26,4 +26,9 @@ public class TripDocument {
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "document_id", nullable = false)
     private Document document;
+
+    /** Most important document of its booking (set by TripDocumentRanker); the others are "Weitere Belege". */
+    @Column(name = "is_primary", nullable = false)
+    @Builder.Default
+    private boolean primary = true;
 }
