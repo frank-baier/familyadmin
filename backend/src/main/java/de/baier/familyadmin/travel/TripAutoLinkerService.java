@@ -40,8 +40,11 @@ public class TripAutoLinkerService {
     private static final Pattern IATA_PATTERN = Pattern.compile("\\b([A-Z]{3})\\b");
     private static final Pattern DD_MM_PATTERN = Pattern.compile("(\\d{1,2})\\.(\\d{2})\\.");
     private static final Pattern FOLDER_YEAR_PATTERN = Pattern.compile("^(\\d{4})");
-    /** IATA flight number: 2-char airline code (not both digits) + 1–4 digits, e.g. PC940, U21234. */
-    private static final Pattern FLIGHT_NUMBER_PATTERN = Pattern.compile("^(?:[A-Z]{2}|[A-Z]\\d|\\d[A-Z])\\d{1,4}[A-Z]?$");
+    /**
+     * Flight number: 2-char IATA airline code (not both digits) or 3-letter ICAO code + 1–4 digits,
+     * e.g. PC940, U21234, EZS1268. Booking codes like "3XQ7KP" or "QW5RTZ" do not match.
+     */
+    static final Pattern FLIGHT_NUMBER_PATTERN = Pattern.compile("^(?:[A-Z]{2,3}|[A-Z]\\d|\\d[A-Z])\\d{1,4}[A-Z]?$");
     /** Longer "flights" mean the LLM mixed up a date (e.g. took the booking date as departure). */
     private static final long MAX_FLIGHT_HOURS = 30;
     private static final int MAX_TEXT_FOR_LLM = 3_000;
@@ -408,7 +411,7 @@ public class TripAutoLinkerService {
         String flightNum = StringUtils.hasText(f.flightNumber())
                 ? f.flightNumber().toUpperCase().replaceAll("\\s+", "") : null;
         if (flightNum != null && !FLIGHT_NUMBER_PATTERN.matcher(flightNum).matches()) {
-            // e.g. the booking code "2ZG2FH" taken for a flight number
+            // e.g. a booking code like "3XQ7KP" taken for a flight number
             log.info("'{}' is no flight number (booking code?), ignored", flightNum);
             flightNum = null;
         }
@@ -520,8 +523,12 @@ public class TripAutoLinkerService {
 
         // One entry per hotel; the booking confirmation (with its number) replaces a message's entry
         String hotelKey = TripDocumentRanker.key(label, 200);
+        // "Hotel X" and "Hotel X (Junior Suite mit Meerblick)" are the same hotel
         Optional<TripKeyInfo> existing = trip.getKeyInfos().stream()
-                .filter(k -> hotelKey.equals(TripDocumentRanker.key(k.getLabel(), 200))).findFirst();
+                .filter(k -> {
+                    String other = TripDocumentRanker.key(k.getLabel(), 200);
+                    return other != null && (other.startsWith(hotelKey) || hotelKey.startsWith(other));
+                }).findFirst();
         if (existing.isPresent()) {
             TripKeyInfo k = existing.get();
             if (!k.getValue().contains("Buchung:") && value.contains("Buchung:")) {
