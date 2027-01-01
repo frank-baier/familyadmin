@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -49,6 +50,32 @@ public class TripFolderService {
         }
     }
 
+    /**
+     * Catches up what a move could not do yet: documents whose text was indexed only later, and
+     * documents on the trip without a booking/role. Only folders of current and coming trips.
+     */
+    @Scheduled(initialDelay = 120_000, fixedDelay = 900_000)
+    public void catchUp() {
+        List<UUID> oneDocPerFolder = jdbcTemplate.queryForList("""
+                SELECT DISTINCT ON (d.subcategory, d.year) d.id FROM documents d
+                WHERE d.category = 'Reisen' AND d.subcategory IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM document_chunks c WHERE c.document_id = d.id AND c.chunk_index >= 0)
+                  AND NOT EXISTS (SELECT 1 FROM trip_documents td WHERE td.document_id = d.id AND td.doc_role IS NOT NULL)
+                  AND EXISTS (SELECT 1 FROM documents s
+                              JOIN trip_documents t2 ON t2.document_id = s.id
+                              JOIN trips t ON t.id = t2.trip_id
+                              WHERE s.category = d.category AND s.subcategory = d.subcategory
+                                AND s.year IS NOT DISTINCT FROM d.year AND t.end_date >= current_date - 60)
+                ORDER BY d.subcategory, d.year, d.created_at""", UUID.class);
+        for (UUID id : oneDocPerFolder) {
+            try {
+                reconcileFolderOf(id);
+            } catch (Exception e) {
+                log.warn("Trip folder catch-up for document {} failed: {}", id, e.getMessage());
+            }
+        }
+    }
+
     /** One folder at a time: moves arrive in bursts and must not link or analyse twice. */
     public synchronized void reconcileFolderOf(UUID documentId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
@@ -86,7 +113,9 @@ public class TripFolderService {
         for (FolderDoc d : docs) {
             boolean onTrip = trip.getId().equals(d.tripId());
             if (onTrip && ranker.isClassified(trip.getId(), d.id())) continue;
-            work.add(new Work(d.id(), onTrip, autoLinker.analyzeDocument(text(d.id()), folder)));
+            String text = text(d.id());
+            if (text.isBlank()) continue; // not indexed yet: the catch-up comes back for it
+            work.add(new Work(d.id(), onTrip, autoLinker.analyzeDocument(text, folder)));
         }
         work.sort(Comparator.comparing(w -> !w.analysis().map(a -> "cancellation".equals(a.documentType())).orElse(false)));
         int added = 0;

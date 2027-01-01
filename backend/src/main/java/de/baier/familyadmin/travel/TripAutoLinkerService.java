@@ -151,6 +151,7 @@ public class TripAutoLinkerService {
 
         // flush the new link before the JDBC updates below see it
         tripDocumentRepository.flush();
+        if (analysis.isEmpty()) ranker.markUnreadable(trip.getId(), documentId);
         analysis.ifPresent(a -> {
             ranker.classify(trip.getId(), documentId, a);
             String type = a.documentType();
@@ -172,7 +173,8 @@ public class TripAutoLinkerService {
 
     /** Only records which booking the document belongs to (for documents already on the trip). */
     public void classifyOnTrip(UUID tripId, UUID documentId, Optional<TravelDocumentAnalysis> analysis) {
-        analysis.ifPresent(a -> ranker.classify(tripId, documentId, a));
+        analysis.ifPresentOrElse(a -> ranker.classify(tripId, documentId, a),
+                () -> ranker.markUnreadable(tripId, documentId));
         ranker.recompute(tripId);
     }
 
@@ -263,6 +265,7 @@ public class TripAutoLinkerService {
                 IMPORTANT: If the document is a flight booking confirmation, e-ticket, itinerary, or receipt from any airline booking site (FlightNetwork, Check24, Expedia, etc.), set documentType to "flight".
                 If the document mentions car, campervan, motorhome, or vehicle rental, set documentType to "car_rental".
                 If the document confirms a CANCELLATION (Stornobestätigung, cancellation confirmation, booking cancelled, refund of a cancelled flight), set documentType to "cancellation" and put the cancelled flight's number into "flight". A mere schedule change or re-accommodation offer is NOT a cancellation.
+                A booking confirmation, e-ticket or itinerary of a FLIGHT is "flight" even if it also lists the passengers' home address; never report a home address as accommodation.
                 If the document mentions hotel, apartment, hostel, holiday park, caravan park, resort, campground, Airbnb, guest house, or any accommodation/lodging booking, set documentType to "accommodation".
 
                 Document:
@@ -280,8 +283,8 @@ public class TripAutoLinkerService {
                   "flight": {
                     "flightNumber": "e.g. LH1234 or null",
                     "airline": "airline name or null",
-                    "departureAirport": "IATA code or city (e.g. ZRH or Zurich)",
-                    "arrivalAirport": "IATA code or city (e.g. BNE or Brisbane)",
+                    "departureAirport": "3-letter IATA code of the departure AIRPORT (e.g. CAI), never a terminal",
+                    "arrivalAirport": "3-letter IATA code of the arrival AIRPORT (e.g. HRG), never a terminal",
                     "departureDateTime": "YYYY-MM-DDTHH:MM or null",
                     "arrivalDateTime": "YYYY-MM-DDTHH:MM or null"
                   },
@@ -415,8 +418,16 @@ public class TripAutoLinkerService {
             return;
         }
 
-        if (flightNum == null && !StringUtils.hasText(f.departureAirport()) && !StringUtils.hasText(f.arrivalAirport())) {
-            log.info("Flight in trip '{}' has neither number nor airports, no transport leg created", trip.getTitle());
+        // Only real flights: a flight number and both airports as IATA codes — guessed legs
+        // ("HUR → KRR" without number, terminals "T3 → T2") did more harm than good
+        if (flightNum == null) {
+            log.info("Flight in trip '{}' has no valid flight number, no transport leg created", trip.getTitle());
+            return;
+        }
+        if (extractIata(txt(f.departureAirport())) == null || extractIata(txt(f.arrivalAirport())) == null
+                || isTerminal(f.departureAirport()) || isTerminal(f.arrivalAirport())) {
+            log.info("Flight {} in trip '{}' has no clear airports ({} → {}), no transport leg created",
+                    flightNum, trip.getTitle(), f.departureAirport(), f.arrivalAirport());
             return;
         }
 
@@ -495,17 +506,42 @@ public class TripAutoLinkerService {
     }
 
     private void addAccommodationKeyInfo(Trip trip, TravelDocumentAnalysis.AccommodationInfo a) {
-        String label = StringUtils.hasText(a.hotelName()) ? a.hotelName() : "Unterkunft";
-        if (keyInfoExists(trip, label)) return;
-
+        String label = txt(a.hotelName());
+        if (label == null) {
+            log.info("Accommodation without hotel name in trip '{}', no entry created", trip.getTitle());
+            return;
+        }
         StringBuilder val = new StringBuilder();
-        if (StringUtils.hasText(a.address())) val.append(a.address()).append("\n");
-        if (StringUtils.hasText(a.checkinDate())) val.append("Check-in: ").append(a.checkinDate()).append("\n");
-        if (StringUtils.hasText(a.checkoutDate())) val.append("Check-out: ").append(a.checkoutDate()).append("\n");
-        if (StringUtils.hasText(a.confirmationNumber())) val.append("Buchung: ").append(a.confirmationNumber()).append("\n");
+        if (txt(a.address()) != null) val.append(a.address()).append("\n");
+        if (txt(a.checkinDate()) != null) val.append("Check-in: ").append(a.checkinDate()).append("\n");
+        if (txt(a.checkoutDate()) != null) val.append("Check-out: ").append(a.checkoutDate()).append("\n");
+        if (txt(a.confirmationNumber()) != null) val.append("Buchung: ").append(a.confirmationNumber()).append("\n");
+        String value = val.toString().strip();
 
-        addKeyInfo(trip, label, val.toString().strip(), trip.getKeyInfos().size());
+        // One entry per hotel; the booking confirmation (with its number) replaces a message's entry
+        String hotelKey = TripDocumentRanker.key(label, 200);
+        Optional<TripKeyInfo> existing = trip.getKeyInfos().stream()
+                .filter(k -> hotelKey.equals(TripDocumentRanker.key(k.getLabel(), 200))).findFirst();
+        if (existing.isPresent()) {
+            TripKeyInfo k = existing.get();
+            if (!k.getValue().contains("Buchung:") && value.contains("Buchung:")) {
+                k.setValue(value);
+                tripRepository.save(trip);
+                log.info("Updated accommodation '{}' in trip '{}' from its booking confirmation", label, trip.getTitle());
+            }
+            return;
+        }
+        addKeyInfo(trip, label, value, trip.getKeyInfos().size());
         log.info("Added accommodation '{}' to trip '{}'", label, trip.getTitle());
+    }
+
+    /** The LLM writes "null" as text now and then: that is no value. */
+    private static String txt(String s) {
+        return StringUtils.hasText(s) && !"null".equalsIgnoreCase(s.strip()) ? s.strip() : null;
+    }
+
+    private static boolean isTerminal(String airport) {
+        return airport != null && airport.strip().matches("(?i)(terminal\\s*)?T?\\d[A-Z]?");
     }
 
     private void addCarRentalKeyInfo(Trip trip, TravelDocumentAnalysis a) {

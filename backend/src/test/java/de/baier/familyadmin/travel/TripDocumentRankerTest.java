@@ -45,6 +45,43 @@ class TripDocumentRankerTest {
     }
 
     @Test
+    void groupsByTheBookingInTheFileNameWhenTheAnalysisDisagrees() {
+        // Analysis gave per-passenger numbers and no flight for the cancellation, wrong roles
+        doc("Broker_Buchungsbestätigung Flug Hurghada-Zürich_Airline_02.2027.txt", "text/plain", "5550001", "ticket", "AB1234", null);
+        doc("Broker_Stornobestätigung Flug Hurghada-Zürich_Airline_XY1ABC_12.2026.txt", "text/plain", "5550009", "info", null, null);
+        doc("Hotelportal_Buchungsbestätigung Hotel Kairo_12.2026.txt", "text/plain", null, "info", null, null);
+        doc("Hotelportal_Nachricht Hotel Kairo Check-in-Zeit_12.2026.txt", "text/plain", "1112223334", "info", null, "NILEVIEWHOTEL");
+        doc("Reiseportal_Buchungsbestätigung Flug Zürich-Kairo_Airline_12.2026.txt", "text/plain", null, "info", null, null);
+        doc("Re_Reiseportal_Flug Zürich-Kairo_Airline_12.2026.pdf", "application/pdf", "TC9876", "invoice", "CD567", null);
+        // Another airline for the same route is another booking
+        doc("OtherAir_Buchungsbestätigung Flug Hurghada-Zürich_QQ1_12.2026.txt", "text/plain", null, "info", null, null);
+
+        var groups = TripDocumentRanker.groups(rows);
+        Set<UUID> shown = TripDocumentRanker.choosePrimaries(rows);
+
+        assertThat(groups).hasSize(4);
+        assertThat(shown).containsExactlyInAnyOrder(
+                ids.get("Broker_Stornobestätigung Flug Hurghada-Zürich_Airline_XY1ABC_12.2026.txt"),
+                ids.get("Hotelportal_Buchungsbestätigung Hotel Kairo_12.2026.txt"),
+                ids.get("Reiseportal_Buchungsbestätigung Flug Zürich-Kairo_Airline_12.2026.txt"),
+                ids.get("OtherAir_Buchungsbestätigung Flug Hurghada-Zürich_QQ1_12.2026.txt"));
+        assertThat(TripDocumentRanker.cancelledFlights(groups)).containsExactly("AB1234");
+    }
+
+    @Test
+    void readsBookingAndRoleFromFileNames() {
+        assertThat(TripDocumentRanker.filenameBooking("Re_Reiseportal_Zahlungsbestätigung Flug Zürich-Kairo_Airline_12.2026.txt"))
+                .isEqualTo("REISEPORTAL|FLUG|ZURICHKAIRO");
+        assertThat(TripDocumentRanker.filenameBooking("Scan_2026-01-01.pdf")).isNull();
+        assertThat(TripDocumentRanker.filenameRole("X_Stornobestätigung Flug A-B.txt")).isEqualTo("cancellation");
+        assertThat(TripDocumentRanker.filenameRole("X_Zahlungsbestätigung Flug A-B.txt")).isEqualTo("invoice");
+        assertThat(TripDocumentRanker.filenameRole("X_Reiseroute Flug A-B_englisch.pdf")).isEqualTo("ticket");
+        assertThat(TripDocumentRanker.filenameRole("X_Reservierungsdetails Flug A-B.txt")).isEqualTo("confirmation");
+        assertThat(TripDocumentRanker.filenameRole("X_Wichtige Informationen Flug A-B.txt")).isEqualTo("info");
+        assertThat(TripDocumentRanker.filenameRole("Re_X_Flug A-B.pdf")).isNull();
+    }
+
+    @Test
     void normalisesKeys() {
         assertThat(TripDocumentRanker.key("cd 567", 20)).isEqualTo("CD567");
         assertThat(TripDocumentRanker.key("Nile View Hotel", 200)).isEqualTo("NILEVIEWHOTEL");
