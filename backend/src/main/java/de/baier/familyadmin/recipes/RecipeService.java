@@ -136,9 +136,9 @@ public class RecipeService {
         return recipeRepository.save(recipe);
     }
 
+    /** The rating is the family's, not the author's: anyone signed in may set it (e.g. the kitchen iPad). */
     public Recipe updateRating(UUID id, BigDecimal rating, User currentUser) {
         var recipe = getById(id);
-        requireOwnerOrAdmin(recipe, currentUser);
         recipe.setRating(rating);
         return recipeRepository.save(recipe);
     }
