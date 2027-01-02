@@ -99,6 +99,8 @@
 .fa-filter { display: grid; gap: var(--ds-space-12); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
 .fa-ing { display: grid; gap: var(--ds-space-8); grid-template-columns: var(--ds-size-80) var(--ds-size-96) minmax(0, 1fr) auto; align-items: center; }
 .fa-ing--step { grid-template-columns: minmax(0, 1fr) auto; }
+.fa-ing__tools { display: flex; align-items: center; }
+.fa-ing__tools .ds-iconbtn[aria-disabled='true'] { opacity: var(--ds-ratio-disabled); cursor: default; }
 .fa-session { padding: var(--ds-space-8) var(--ds-page-margin); background: var(--ds-color-bg-page); box-shadow: 0 calc(-1 * var(--ds-border-hair)) 0 var(--ds-color-line); }
 .fa-session ul { display: flex; gap: var(--ds-space-8); overflow-x: auto; scrollbar-width: none; }
 .fa-session li { display: flex; flex: none; align-items: center; border-radius: var(--ds-radius-control); background: var(--ds-color-bg-fill); }
